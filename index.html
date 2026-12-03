@@ -1,0 +1,1893 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="DayLog">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#1c1b19">
+<title>DayLog</title>
+<style>
+  /* 色はすべて変数。テーマで切り替える（applyTheme参照） */
+  :root{
+    --bg:#1c1b19; --card:#252320; --card2:#2d2a26; --field:#1f1d1b; --line:#3b3732;
+    --ink:#ece6dc; --sub:#9d958a; --accent:#e2735c; --accent-ink:#1c1b19; --accent-soft:rgba(226,115,92,.16);
+    --ev:#e2735c; --ev-soft:rgba(226,115,92,.16); --tk:#8fb0e8; --tk-soft:rgba(143,176,232,.16);
+    --info-bg:#222a36; --info-line:#33405a; --info-ink:#a9c2ea;
+    --danger:#e0645a; --good:#6cc995; --sun:#e2735c; --sat:#8fb0e8; --mark:rgba(240,200,90,.35);
+    --radius:16px;
+  }
+  *{box-sizing:border-box}
+  html{background:var(--bg)}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+    font-size:16px;line-height:1.55;letter-spacing:.02em;
+    padding:env(safe-area-inset-top) 0 calc(96px + env(safe-area-inset-bottom))}
+  .wrap{max-width:560px;margin:0 auto;padding:0 16px}
+  button{font:inherit;border:none;cursor:pointer;-webkit-tap-highlight-color:transparent;color:inherit}
+  a{color:inherit}
+  svg.i{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+  /* ヘッダー */
+  .top{display:flex;align-items:flex-end;justify-content:space-between;padding:22px 0 14px;border-bottom:1px solid var(--line);margin:0 -16px;padding-left:16px;padding-right:16px}
+  .brand{display:flex;align-items:center;gap:10px}
+  .brand svg{width:30px;height:30px;stroke:var(--accent)}
+  .brand .brand-mark{width:36px;height:40px;color:var(--accent);stroke:none}
+  .brand-name{font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",Georgia,serif;font-size:32px;font-weight:600;line-height:1.1;letter-spacing:.01em}
+  .sub{color:var(--sub);font-size:14px;margin-top:6px;letter-spacing:.08em}
+  .ticker{flex:0 1 46%;min-width:0;max-width:240px;height:40px;border-radius:999px;background:var(--card);border:1.5px solid var(--accent);
+    overflow:hidden;position:relative;padding:0;display:flex;align-items:center;
+    -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(90deg,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%)}
+  .ticker-track{display:flex;white-space:nowrap;animation:tick 20s linear infinite;will-change:transform}
+  .ticker:active .ticker-track{animation-play-state:paused}
+  .tk-seg{display:inline-flex;align-items:center;padding-left:14px}
+  .tk-item{font-size:14px;color:var(--ink);font-weight:600}
+  .tk-item b{font-size:12px;color:var(--sub);margin-right:6px;font-weight:700}
+  .tk-item.soon b{color:var(--accent)}
+  .tk-item.late b{color:var(--danger)}
+  .tk-sep{color:var(--line);margin:0 12px}
+  @keyframes tick{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+  @media (prefers-reduced-motion: reduce){ .ticker-track{animation:none} }
+  .top{gap:12px}
+  .today-pill{background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:8px 16px;font-weight:700;font-size:15px;white-space:nowrap}
+
+  /* 共通パーツ */
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin:14px 0}
+  .card-title{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;margin-bottom:10px;letter-spacing:.06em}
+  .card-title svg{width:18px;height:18px;stroke:var(--sub)}
+  textarea,input,select{font:inherit;width:100%;min-width:0;border:1px solid var(--line);border-radius:12px;padding:11px 12px;
+    background:var(--field);color:var(--ink);font-size:16px;-webkit-appearance:none;appearance:none}
+  input[type=date],input[type=time]{display:block;min-height:46px;text-align:left}
+  input::-webkit-date-and-time-value{text-align:left}
+  select{background-image:linear-gradient(45deg,transparent 50%,var(--sub) 50%),linear-gradient(135deg,var(--sub) 50%,transparent 50%);
+    background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;background-size:5px 5px;background-repeat:no-repeat}
+  input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent)}
+  ::placeholder{color:var(--sub);opacity:.75}
+  textarea{resize:vertical;min-height:72px}
+  label{display:block;font-size:13px;color:var(--sub);margin:12px 0 5px;font-weight:600;letter-spacing:.05em}
+  .row{display:flex;gap:10px}
+  .row>*{flex:1;min-width:0}
+  .btn{background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:10px 18px;font-weight:700;font-size:15px;display:inline-flex;align-items:center;gap:6px}
+  .btn.ghost{background:transparent;color:var(--accent);border:1.5px solid var(--accent)}
+  .btn.gray{background:var(--card2);color:var(--ink);border:1px solid var(--line)}
+  .btn.danger{background:transparent;color:var(--danger);border:1.5px solid var(--danger)}
+  .btn:disabled{opacity:.5}
+  .actions{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;align-items:center}
+  .hint{font-size:13px;color:var(--sub);margin-top:8px;line-height:1.7}
+  .status{font-size:13px;color:var(--sub);margin-top:8px;min-height:18px}
+  .hidden{display:none !important}
+
+  /* 絞り込み */
+  .chips{display:flex;gap:8px;margin:16px 0 4px}
+  .chip{background:transparent;border:1.5px solid var(--line);border-radius:999px;padding:7px 18px;font-size:15px;color:var(--sub);font-weight:700}
+  .chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+
+  /* 一覧 */
+  .group-title{font-size:14px;font-weight:700;color:var(--sub);margin:22px 4px 8px;display:flex;justify-content:space-between;letter-spacing:.06em}
+  .group-title.warn{color:var(--danger)}
+  .group-title.today-g{color:var(--accent)}
+  .item{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:8px 0;overflow:hidden}
+  .item-head{display:flex;align-items:center;gap:12px;padding:14px}
+  .badge{font-size:13px;font-weight:700;border-radius:8px;padding:3px 8px;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .badge.ev{background:var(--ev-soft);color:var(--ev)}
+  .badge.tk{background:var(--tk-soft);color:var(--tk)}
+  .check{width:26px;height:26px;border-radius:50%;border:2px solid var(--tk);flex:none;display:grid;place-items:center;background:transparent;color:var(--accent-ink);font-size:15px;padding:0}
+  .check.done{background:var(--tk);color:var(--bg)}
+  .title{flex:1;word-break:break-word;font-size:16px}
+  .done .title{text-decoration:line-through;color:var(--sub)}
+  .memo-dot{color:var(--sub);font-size:12px}
+  .detail{border-top:1px dashed var(--line);padding:4px 14px 16px;background:var(--card2)}
+  .empty{color:var(--sub);text-align:center;padding:28px 0;font-size:14px}
+  details summary{cursor:pointer;color:var(--sub);font-size:14px;font-weight:700;margin:22px 4px 8px}
+  mark{background:var(--mark);color:inherit;border-radius:3px;padding:0 1px}
+  .when{font-size:12px;color:var(--sub);white-space:nowrap}
+  .memo-line{font-size:13px;color:var(--sub);margin-top:3px}
+  .search{margin-top:16px;border-radius:999px;padding:12px 18px}
+
+  /* AIプレビュー */
+  .preview{border:1.5px dashed var(--accent)}
+  .preview .p-item{display:flex;align-items:center;gap:8px;background:var(--card2);border-radius:12px;padding:10px 12px;margin:8px 0}
+  .x{background:none;color:var(--sub);font-size:20px;padding:0 4px}
+
+  /* 下のタブバーと＋ボタン */
+  .tabbar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);
+    display:flex;padding:8px 0 calc(8px + env(safe-area-inset-bottom));z-index:30}
+  .tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;background:none;color:var(--sub);font-size:11px;font-weight:700;letter-spacing:.04em;padding:0}
+  .tabbar button svg{width:26px;height:26px}
+  .tabbar button.on{color:var(--accent)}
+  .fab{position:fixed;right:max(18px, calc(50% - 262px));bottom:calc(84px + env(safe-area-inset-bottom));width:64px;height:64px;border-radius:50%;
+    background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;box-shadow:0 6px 18px rgba(0,0,0,.35);z-index:31}
+  .fab svg{width:30px;height:30px;stroke-width:2.2}
+
+  /* 追加シート */
+  .overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center;z-index:50}
+  .sheet{background:var(--bg);border:1px solid var(--line);border-bottom:none;border-radius:22px 22px 0 0;width:100%;max-width:560px;
+    max-height:88vh;overflow:auto;padding:10px 16px calc(24px + env(safe-area-inset-bottom))}
+  .sheet-grip{width:44px;height:5px;border-radius:3px;background:var(--line);margin:4px auto 10px}
+  .sheet-head{display:flex;justify-content:space-between;align-items:center}
+  .sheet-head h2{font-size:18px;margin:0;letter-spacing:.06em}
+
+  /* 初回起動 */
+  #welcome{align-items:center;padding:20px}
+  .welcome-card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:24px 18px;max-width:420px;width:100%;text-align:center}
+  .welcome-card h2{font-size:19px;margin:8px 0}
+  .welcome-card p{font-size:14px;color:var(--sub);margin:0 0 14px}
+  .welcome-card .hint{text-align:left}
+
+  /* カレンダー */
+  .cal-head{display:flex;align-items:center;gap:8px;margin:16px 0 10px}
+  .cal-head b{flex:1;text-align:center;font-size:19px;font-family:"Hiragino Mincho ProN","Yu Mincho",Georgia,serif}
+  .cal-head button{background:transparent;border:1.5px solid var(--line);border-radius:50%;width:38px;height:38px;font-size:18px;color:var(--ink)}
+  .cal-head button.mini{width:auto;border-radius:999px;padding:0 14px;font-size:14px;font-weight:700}
+  .cal{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+  .cal-row{display:grid;grid-template-columns:repeat(7,1fr)}
+  .cal-row+.cal-row,.cal-row+.cal-panel,.cal-panel+.cal-row{border-top:1px solid var(--line)}
+  .cal-wd{font-size:12px;color:var(--sub);text-align:center;padding:8px 0;font-weight:700}
+  .cal-day{min-height:62px;padding:6px 2px 5px;text-align:center;background:none;border-radius:0;display:flex;flex-direction:column;align-items:center;gap:4px;color:var(--ink)}
+  .cal-day .n{font-size:15px;width:30px;height:30px;line-height:30px;border-radius:50%;font-variant-numeric:tabular-nums}
+  .cal-day.sun .n{color:var(--sun)}.cal-day.sat .n{color:var(--sat)}
+  .cal-day.out .n{opacity:.35}
+  .cal-day.today .n{background:var(--accent);color:var(--accent-ink);font-weight:700}
+  .cal-day.sel{background:var(--accent-soft)}
+  .dots{display:flex;gap:3px;flex-wrap:wrap;justify-content:center;max-width:42px}
+  .dot{width:6px;height:6px;border-radius:50%;display:inline-block}
+  .dot.ev{background:var(--ev)}.dot.tk{background:var(--tk)}.dot.dn{background:var(--line)}
+  .more{font-size:9px;color:var(--sub);line-height:6px}
+  .cal-panel{background:var(--card2);padding:8px 12px 12px}
+  .cal-panel .p-title{font-size:14px;font-weight:700;color:var(--accent);margin:4px 2px}
+  .legend{display:flex;gap:14px;font-size:13px;color:var(--sub);margin:10px 4px}
+  .legend span{display:flex;align-items:center;gap:5px}
+
+  /* 給料日からの出費 */
+  .money-hint{display:flex;flex-direction:column;align-items:flex-start;gap:12px;font-size:14px;line-height:1.7}
+  .money-head{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:15px;letter-spacing:.06em}
+  .money-range{font-size:13px;color:var(--sub);font-weight:600}
+  .money-hero{font-family:"Hiragino Mincho ProN","Yu Mincho",Georgia,serif;font-size:46px;font-weight:600;color:var(--accent);line-height:1.15;margin-top:8px;font-variant-numeric:tabular-nums}
+  .money-hero .lbl{font-family:-apple-system,"Hiragino Sans",sans-serif;font-size:14px;font-weight:700;color:var(--sub);margin-right:10px;letter-spacing:.06em}
+  .money-hero.over{color:var(--danger)}
+  .money-sub{font-size:13px;color:var(--sub)}
+  .meter{display:flex;gap:2px;height:14px;border-radius:7px;background:var(--card2);overflow:hidden;margin:14px 0 8px}
+  .meter span{display:block;height:100%}
+  .m-used{background:var(--accent);border-radius:7px 0 0 7px}
+  .m-plan{background:repeating-linear-gradient(135deg,var(--accent) 0 3px,transparent 3px 6px);opacity:.75}
+  .money-legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--ink);font-variant-numeric:tabular-nums}
+  .money-legend span{display:flex;align-items:center;gap:6px}
+  .money-legend i{width:12px;height:12px;border-radius:3px;display:inline-block}
+  .lg-used{background:var(--accent)}
+  .lg-plan{background:repeating-linear-gradient(135deg,var(--accent) 0 2px,transparent 2px 4px);border:1px solid var(--accent)}
+  .lg-left{background:var(--card2);border:1px solid var(--line)}
+  .money-next{font-size:14px;color:var(--sub);margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
+  .money-next b{color:var(--ink)}
+  .money-chart{width:100%;height:92px;margin-top:14px;display:block}
+  .bar-used{fill:var(--accent)}
+  .bar-plan{fill:var(--accent);fill-opacity:.4}
+  .bar-sel{stroke:var(--ink);stroke-width:1.5}
+  .bar-today{stroke:var(--sub);stroke-width:1;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
+  .bar-base{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}
+  .money-axis{display:flex;justify-content:space-between;font-size:11px;color:var(--sub);margin-top:4px}
+  .money-tip{font-size:13px;color:var(--sub);margin-top:8px;min-height:20px}
+  .money-tip b{color:var(--ink)}
+  /* バイト */
+  .check-line{display:flex !important;gap:10px;align-items:center;font-size:14px !important;color:var(--ink) !important;margin-top:14px !important}
+  .check-line input{width:22px;height:22px;-webkit-appearance:checkbox;appearance:auto;flex:none}
+  .work-fields{border-left:3px solid var(--tk);padding-left:12px;margin-top:4px}
+  .earn{font-size:13px;font-weight:700;color:var(--good);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .earn-box{margin-top:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px}
+  .earn-box b{color:var(--good);font-size:18px;margin-left:6px}
+  .earn-box span{display:block;font-size:12px;color:var(--sub);margin-top:2px}
+  .badge.work{background:var(--tk-soft);color:var(--tk);text-align:center;line-height:1.25}
+  .badge small{font-size:11px;font-weight:600}
+  .next-pay{margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)}
+  .np-head{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;font-weight:700}
+  .np-head b{font-size:22px;color:var(--good);font-variant-numeric:tabular-nums}
+  .np-sub{font-size:12px;color:var(--sub);margin-top:2px}
+  .meter.thin{height:8px;margin:8px 0 0}
+  .meter.thin .m-used{background:var(--good)}
+  .meter.thin .m-plan{background:repeating-linear-gradient(135deg,var(--good) 0 3px,transparent 3px 6px)}
+  /* 入力履歴 */
+  .hist:empty{display:none}
+  .hist-title{font-size:12px;color:var(--sub);font-weight:700;margin:12px 0 6px;letter-spacing:.05em}
+  .hist-chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch}
+  .hist-chip{flex:none;text-align:left;background:var(--card);border:1.5px solid var(--line);border-radius:12px;padding:8px 12px;max-width:220px}
+  .hist-chip b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hist-chip span{display:block;font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hist-chip.on{border-color:var(--accent)}
+  /* これからの見通し */
+  .outlook{padding:14px}
+  .outlook.over{border-color:var(--danger)}
+  .ol-head{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;font-weight:700}
+  .ol-head b{font-size:17px;font-variant-numeric:tabular-nums}
+  .ol-head .neg{color:var(--danger)} .ol-head .pos{color:var(--good)}
+  .ol-bars{margin-top:10px;display:grid;gap:6px}
+  .ol-row{display:grid;grid-template-columns:92px 1fr 82px;align-items:center;gap:8px;font-size:12px;color:var(--sub)}
+  .ol-row em{font-style:normal;text-align:right;color:var(--ink);font-variant-numeric:tabular-nums;font-size:13px}
+  .ol-track{height:10px;background:var(--card2);border-radius:5px;overflow:hidden}
+  .ol-track i{display:block;height:100%;border-radius:5px}
+  .ol-in{background:var(--good)} .ol-out{background:var(--accent)}
+  .ol-note{font-size:12px;color:var(--sub);margin-top:8px}
+  .ol-warn{margin-top:10px;background:rgba(224,100,90,.12);border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.6;color:var(--ink)}
+  .ol-warn b{color:var(--danger);font-size:16px}
+  .tabbar button{position:relative}
+  .tabbar button.alert::after{content:"";position:absolute;top:0;left:calc(50% + 10px);width:9px;height:9px;border-radius:50%;background:var(--danger);border:2px solid var(--bg)}
+  .toast.warn{pointer-events:auto;background:var(--danger);color:#fff;border-radius:14px;width:max-content;max-width:min(92%,520px);line-height:1.5;text-align:left}
+  /* 仮の予定 */
+  .item.tentative{border-style:dashed;border-width:1.5px;background:transparent}
+  .item.tentative .title{color:var(--sub)}
+  .tent-badge{display:inline-block;font-size:11px;font-weight:700;border:1.5px dashed var(--sub);color:var(--sub);border-radius:6px;padding:0 5px;margin-right:6px;vertical-align:2px}
+  .dot.tent{background:transparent !important;box-shadow:inset 0 0 0 1.5px var(--ev)}
+  .dot.tk.tent{box-shadow:inset 0 0 0 1.5px var(--tk)}
+  .tent-note{font-size:13px;color:var(--sub);margin-top:8px}
+  .tent-note b{color:var(--ink)}
+  .tent-row{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);font-size:13px;color:var(--sub);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px}
+  .tent-row b{font-size:15px}
+  .tent-row .neg{color:var(--danger)} .tent-row .pos{color:var(--good)}
+  .tent-msg{flex-basis:100%;font-size:13px;color:var(--ink);margin-top:4px}
+  .tent-msg b{color:var(--danger)}
+  /* 費用 */
+  .cost{font-size:13px;font-weight:700;color:var(--sub);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .wk-cost{font-size:11px;color:var(--sub);font-weight:700;margin-top:6px;font-variant-numeric:tabular-nums}
+  .sum-cost{float:right;font-weight:700;color:var(--ink)}
+  /* 月・週の切り替え */
+  .seg{display:flex;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:3px;margin-top:16px}
+  .seg button{flex:1;background:none;border-radius:999px;padding:7px 0;font-weight:700;color:var(--sub);font-size:15px}
+  .seg button.on{background:var(--accent);color:var(--accent-ink)}
+  /* 週表示 */
+  .wk-sum{font-size:13px;color:var(--sub);margin:0 4px 8px}
+  .week{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+  .wk-day{display:flex;gap:10px;padding:10px 12px 10px 8px;border-top:1px solid var(--line)}
+  .wk-day:first-child{border-top:none}
+  .wk-day.today{background:var(--accent-soft)}
+  .wk-day.past{opacity:.6}
+  .wk-label{width:46px;flex:none;text-align:center;padding-top:4px}
+  .wk-date{display:flex;flex-direction:column;align-items:center;line-height:1.1}
+  .wk-n{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+  .wk-w{font-size:12px;color:var(--sub);font-weight:700;margin-top:2px}
+  .wk-day.sun .wk-n,.wk-day.sun .wk-w{color:var(--sun)}
+  .wk-day.sat .wk-n,.wk-day.sat .wk-w{color:var(--sat)}
+  .wk-today{display:inline-block;margin-top:6px;font-size:11px;font-weight:700;background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:1px 7px}
+  .wk-items{flex:1;min-width:0}
+  .wk-items .item{margin:4px 0}
+  .wk-items .item-head{padding:10px 12px}
+  .wk-foot{display:flex;align-items:center;justify-content:space-between;min-height:34px}
+  .wk-empty{color:var(--sub);font-size:13px;padding:0 2px}
+  .wk-add{background:none;color:var(--sub);font-size:13px;font-weight:700;padding:6px 4px;margin-left:auto}
+  /* 移動情報 */
+  .travel{background:var(--info-bg);border:1px solid var(--info-line);border-radius:14px;padding:12px 14px;margin-top:14px;font-size:15px}
+  .travel .t-head{display:flex;justify-content:space-between;align-items:center;font-weight:700;color:var(--info-ink)}
+  .travel .t-src{font-size:11px;font-weight:400;color:var(--sub)}
+  .travel .leave{font-size:24px;font-weight:700;color:var(--info-ink);margin:6px 0;font-variant-numeric:tabular-nums}
+  .travel .t-note{font-size:13px;color:var(--sub);margin-top:6px}
+  .travel .btn{padding:8px 14px;font-size:14px}
+  .leg{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px dashed var(--info-line)}
+  .leg-ic{font-size:18px;width:24px;text-align:center;flex:none}
+  .leg.train{background:var(--card);border-radius:10px;padding:10px;margin:6px 0;border:1px solid var(--info-line)}
+  .total{font-weight:700;color:var(--info-ink);margin-top:10px}
+
+  /* テーマ選択 */
+  .themes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .theme-sw{border:2px solid var(--line);border-radius:14px;padding:10px 6px 8px;background:var(--card2);font-size:12px;font-weight:700;color:var(--ink)}
+  .theme-sw.on{border-color:var(--accent)}
+  .theme-sw .sw{height:30px;border-radius:9px;margin-bottom:6px;display:flex;align-items:center;justify-content:center;gap:5px}
+  .theme-sw .sw i{width:12px;height:12px;border-radius:50%;display:block}
+  .color-row{display:flex;gap:10px;align-items:center;margin-top:10px}
+  .color-row label{margin:0;flex:1}
+  .color-row input[type=color]{width:52px;height:38px;padding:3px;border-radius:10px}
+
+  .toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);
+    background:var(--accent);color:var(--accent-ink);font-weight:700;padding:11px 18px;border-radius:16px;font-size:14px;line-height:1.5;opacity:0;transition:.25s;pointer-events:none;width:max-content;max-width:min(92%,520px);z-index:60}
+  .toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <div class="brand">
+        <svg class="i brand-mark" viewBox="110 76 300 330"><path d="M136 132h120c84 0 128 56 128 124s-44 124-128 124H136z" fill="none" stroke="currentColor" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/><path d="M196 96v60M290 96v60" stroke="currentColor" stroke-width="34" stroke-linecap="round"/><circle cx="226" cy="256" r="24" fill="var(--ink)" stroke="none"/><circle cx="296" cy="256" r="24" fill="var(--ink)" opacity=".45" stroke="none"/><circle cx="226" cy="320" r="24" fill="var(--ink)" opacity=".45" stroke="none"/></svg>
+        <span class="brand-name">DayLog</span>
+      </div>
+      <div class="sub" id="subLabel">予定・タスク・お金の記録</div>
+    </div>
+    <div class="today-pill" id="todayLabel"></div>
+    <button class="ticker hidden" id="ticker" aria-label="期限が近いタスク"><div class="ticker-track" id="tickerTrack"></div></button>
+  </header>
+
+  <!-- 検索（検索タブのとき） -->
+  <input id="q" class="search hidden" type="search" placeholder="予定・タスク・場所・メモを検索" autocomplete="off">
+
+  <div class="chips" id="chips">
+    <button class="chip on" data-f="all">すべて</button>
+    <button class="chip" data-f="event">予定</button>
+    <button class="chip" data-f="task">タスク</button>
+    <button class="chip" data-f="tent">仮</button>
+  </div>
+
+  <div id="list"></div>
+
+  <!-- 設定（設定タブのとき） -->
+  <div id="settingsPanel" class="hidden">
+    <div class="card">
+      <div class="card-title"><svg class="i" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 1 0 0 20c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.3A5.7 5.7 0 0 0 22 9.7C22 5.4 17.5 2 12 2z"/></svg>テーマ・色</div>
+      <div class="themes" id="themeList"></div>
+      <div class="color-row"><label for="cBg">背景の色</label><input type="color" id="cBg"></div>
+      <div class="color-row"><label for="cAccent">メインの色（ボタン・予定）</label><input type="color" id="cAccent"></div>
+      <div class="color-row"><label for="cTask">タスクの色</label><input type="color" id="cTask"></div>
+      <div class="hint">色を変えると「カスタム」になり、すぐに反映されます。</div>
+    </div>
+
+    <div class="card" id="payCard">
+      <div class="card-title"><svg class="i" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="13" rx="2"/><circle cx="12" cy="12.5" r="2.5"/><path d="M6 9.5v6M18 9.5v6"/></svg>給料</div>
+      <label>支給額の決め方</label>
+      <div class="seg" id="sPayMode" style="margin-top:0">
+        <button data-m="fixed">固定の金額</button><button data-m="shift">シフトから計算</button>
+      </div>
+      <div class="row">
+        <div><label for="sPayDay">給料日</label>
+          <select id="sPayDay"></select></div>
+        <div><label for="sPayAmt" id="sPayAmtLabel">支給額（手取り・円）</label>
+          <input id="sPayAmt" inputmode="numeric" placeholder="例：220000"></div>
+      </div>
+      <div id="shiftSettings">
+        <div class="row">
+          <div><label for="sWage">時給（円）</label><input id="sWage" inputmode="numeric" placeholder="例：1200"></div>
+          <div><label for="sTransport">交通費（1回・円）</label><input id="sTransport" inputmode="numeric" placeholder="なければ空"></div>
+        </div>
+        <div class="row">
+          <div><label for="sCloseDay">締め日</label><select id="sCloseDay"></select></div>
+          <div><label for="sPayMonth">支払い</label><select id="sPayMonth"><option value="next">翌月払い</option><option value="same">当月払い</option></select></div>
+        </div>
+        <label class="check-line"><input id="sNight" type="checkbox">22時〜5時は25%増し（深夜手当）</label>
+        <div class="hint">予定で「バイト・仕事」にチェックを入れ、開始・終了時刻を入れると、給料日に入る金額を自動で計算します。例：月末締め・翌月25日払いなら「締め日：末日」「翌月払い」「給料日：25日」。</div>
+      </div>
+      <label style="display:flex;gap:10px;align-items:center;font-size:14px;color:var(--ink);margin-top:14px">
+        <input id="sPayShift" type="checkbox" style="width:22px;height:22px;-webkit-appearance:checkbox;appearance:auto">土日のときは前の金曜日にする
+      </label>
+      <div class="hint">入れると、ホームに「給料日から使った額」と「残り」が出ます。使った額は、予定・タスクに入れた費用の合計です。この情報はこの端末の中だけに保存されます。</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><svg class="i" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>自宅・移動方法</div>
+      <label for="sHome">自宅（いつもの出発地）</label>
+      <input id="sHome" placeholder="例：中野駅 徒歩10分">
+      <label for="sWeather">天気の地域（LINEの朝のまとめ用。空なら自宅）</label>
+      <input id="sWeather" placeholder="例：東久留米市、新宿区">
+      <label style="display:flex;gap:10px;align-items:center;font-size:14px;color:var(--ink);margin-top:14px">
+        <input id="sGround" type="checkbox" style="width:22px;height:22px;-webkit-appearance:checkbox;appearance:auto">Google検索で最新の経路を調べる
+      </label>
+      <div class="hint">※Google検索を使う機能は、Geminiの有料プラン（課金設定ありのAPIキー）でのみ使えます。オフのときはAIの知識からの目安になります。</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>AI（Gemini）</div>
+      <label for="sKey">Gemini APIキー</label>
+      <input id="sKey" type="password" placeholder="AIza..." autocomplete="off">
+      <label for="sModel">Geminiモデル</label>
+      <select id="sModel"></select>
+      <div class="actions" style="margin-top:8px"><button class="btn gray" id="sModelReload">このキーで使えるモデルを調べる</button></div>
+      <div class="hint" id="sModelInfo">「自動」にしておくと、入れたキーで使えるモデルの中から新しいものを選びます。使えなかったときは、別のモデルに自動で切り替えます。</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.8 7L4 20.5l1.5-4.8A8 8 0 1 1 21 12z"/></svg>LINE通知・同期</div>
+      <label for="sSecret">同期パスワード（VercelのAPP_SECRETと同じ文字）</label>
+      <input id="sSecret" type="password" autocomplete="off">
+      <div class="hint">入れると変更のたびにサーバーへ保存され、LINE通知に使われます。</div>
+      <div class="actions">
+        <button class="btn gray" id="sSyncNow">今すぐ同期</button>
+        <button class="btn gray" id="sPull">サーバーから読み込む</button>
+        <button class="btn ghost" id="sTestLine">LINEにテスト送信</button>
+      </div>
+    </div>
+
+    <div class="actions" style="margin-bottom:10px"><button class="btn" id="sSave" style="width:100%;justify-content:center;padding:14px">設定を保存</button></div>
+    <div class="status" id="sStatus"></div>
+  </div>
+
+  <div class="status" id="syncStatus"></div>
+</div>
+
+<!-- ＋ボタン -->
+<button class="fab" id="fab" aria-label="追加"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+
+<!-- 下のタブ -->
+<nav class="tabbar" id="viewTabs">
+  <button data-v="list"><svg class="i" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>ホーム</button>
+  <button data-v="cal"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg>カレンダー</button>
+  <button data-v="money"><svg class="i" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="13" rx="2"/><circle cx="12" cy="12.5" r="2.5"/><path d="M6 9.5v6M18 9.5v6"/></svg>費用</button>
+  <button data-v="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>検索</button>
+  <button data-v="settings"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>設定</button>
+</nav>
+
+<!-- 追加シート -->
+<div class="overlay hidden" id="addSheet">
+  <div class="sheet">
+    <div class="sheet-grip"></div>
+    <div class="sheet-head"><h2>予定・タスクを追加</h2><button class="x" id="sheetClose" aria-label="閉じる">✕</button></div>
+    <div class="card">
+      <div class="card-title"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>文章で追加（AI）</div>
+      <textarea id="aiInput" placeholder="例：明日15時に渋谷の歯医者、金曜までにレポート提出、来週月曜10時から品川で会議"></textarea>
+      <div class="actions">
+        <button class="btn" id="aiBtn">AIで追加</button>
+        <button class="btn ghost" id="manualBtn">手動で入力</button>
+      </div>
+      <div class="status" id="aiStatus"></div>
+      <div id="manualSlot"></div>
+    </div>
+    <div id="previewSlot"></div>
+  </div>
+</div>
+
+<!-- 初回起動時：自宅（いつもの出発地）を聞く -->
+<div class="overlay hidden" id="welcome">
+  <div class="welcome-card">
+    <div style="font-size:34px">🏠</div>
+    <h2>自宅の場所を教えてください</h2>
+    <p>予定に場所を入れたとき、ここを出発地として移動方法と出発時刻を調べます。</p>
+    <input id="wHome" placeholder="例：中野駅 徒歩10分" autocomplete="off">
+    <div class="hint">駅名＋徒歩何分くらいで十分です。あとから設定で変えられます。<br>※入れた場所は、移動方法を調べるときにGeminiへ送られます。</div>
+    <div class="actions" style="justify-content:center">
+      <button class="btn" id="wSave">はじめる</button>
+      <button class="btn gray" id="wSkip">あとで</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ========= 保存 ========= */
+const DATA_KEY = 'schedule-data-v1';
+const SET_KEY = 'schedule-settings-v1';
+const DEFAULT_MODEL = '';   // 空＝自動で選ぶ
+const OLD_DEFAULT_MODEL = 'gemini-3.8-flash';
+
+function loadJSON(k, fb){ try{ const v = JSON.parse(localStorage.getItem(k)); return v ?? fb; }catch(e){ return fb; } }
+let items = loadJSON(DATA_KEY, []);
+let settings = Object.assign({geminiKey:'', model:DEFAULT_MODEL, modelAuto:'', modelList:null, syncSecret:'', home:'', grounding:false, payDay:'', payAmt:null, payShift:true}, loadJSON(SET_KEY, {}));
+if(settings.model===OLD_DEFAULT_MODEL) settings.model = '';   // 以前の決め打ちのモデル名は自動に戻す
+let filter = 'all';
+let openId = null;
+let pending = [];
+let view = ['list','cal','money'].includes(localStorage.getItem('schedule-view')) ? localStorage.getItem('schedule-view') : 'list';
+let calY = new Date().getFullYear(), calM = new Date().getMonth();
+let selDate = null;     // カレンダーで選んだ日
+let addingOn = null;
+let calMode = localStorage.getItem('schedule-calmode')==='week' ? 'week' : 'month';
+let weekStart = null;   // 週表示の最初の日（日曜）    // カレンダーの「この日に追加」を開いている日
+
+function saveItems(){
+  localStorage.setItem(DATA_KEY, JSON.stringify(items));
+  scheduleSync();
+}
+function saveSettings(){ localStorage.setItem(SET_KEY, JSON.stringify(settings)); }
+
+/* ========= 日付 ========= */
+const WD = '日月火水木金土';
+const pad = n => String(n).padStart(2,'0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const todayStr = () => ymd(new Date());
+function addDays(s, n){ const [y,m,d]=s.split('-').map(Number); return ymd(new Date(y,m-1,d+n)); }
+function md(s){ const [y,m,d]=s.split('-').map(Number); return `${m}/${d}(${WD[new Date(y,m-1,d).getDay()]})`; }
+function dateLabel(s){
+  const t = todayStr();
+  if(s===t) return `今日 ${md(s)}`;
+  if(s===addDays(t,1)) return `明日 ${md(s)}`;
+  if(s===addDays(t,2)) return `あさって ${md(s)}`;
+  return md(s);
+}
+
+/* ========= 共通 ========= */
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+function toast(msg, ms=2200, warn=false){ const t=$('toast'); t.textContent=msg; t.classList.toggle('warn', warn); t.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('show'),ms); }
+function normItem(o){
+  return {
+    id: o.id || uid(),
+    type: o.type==='task' ? 'task' : 'event',   // バイトは「予定＋work」として保存
+    title: String(o.title||'').trim() || '(無題)',
+    date: /^\d{4}-\d{2}-\d{2}$/.test(o.date||'') ? o.date : '',
+    time: /^\d{2}:\d{2}$/.test(o.time||'') ? o.time : '',
+    memo: String(o.memo||''),
+    place: String(o.place||'').trim(),
+    cost: parseCost(o.cost),
+    work: o.type==='work' || (!!o.work && o.type!=='task'),
+    end: /^\d{2}:\d{2}$/.test(o.end||'') ? o.end : '',
+    breakMin: Math.max(0, Math.round(Number(String(o.breakMin??'').normalize('NFKC')) || 0)),
+    wage: parseCost(o.wage),
+    from: String(o.from||'').trim(),
+    travel: o.travel && typeof o.travel==='object' ? o.travel : null,
+    done: !!o.done,
+    tentative: !!o.tentative,      // 仮の予定（入るかもしれない）
+    createdAt: o.createdAt || Date.now()
+  };
+}
+// 「1,500」「1500円」「¥1500」などを数値に。空なら null
+function parseCost(v){
+  if(v===null || v===undefined || v==='') return null;
+  const t = String(v).normalize('NFKC');
+  if(!/\d/.test(t)) return null;
+  const n = Number(t.replace(/[^\d.]/g,''));
+  return Number.isFinite(n) ? Math.round(n) : null;
+}
+const yen = n => '¥' + Number(n).toLocaleString('ja-JP');
+// 合計は確定した予定だけ。仮の予定は別に数える
+const sumCost = arr => arr.reduce((a,i) => a + (i.tentative ? 0 : (i.cost || 0)), 0);
+const tentCost = arr => arr.reduce((a,i) => a + (i.tentative ? (i.cost || 0) : 0), 0);
+const costTag = arr => { const c = sumCost(arr), tc = tentCost(arr); return (c ? ` · ${yen(c)}` : '') + (tc ? ` ＋仮${yen(tc)}` : ''); };
+// 絞り込み：すべて／予定／タスク／仮
+const matchFilter = i => filter==='all' || (filter==='tent' ? i.tentative : i.type===filter);
+const byTime = (a,b) => (a.time||'99:99').localeCompare(b.time||'99:99') || (a.type==='event'?-1:1);
+
+/* ========= 表示 ========= */
+function render(){
+  $('todayLabel').textContent = `今日 ${md(todayStr())}`;
+  renderTicker();
+  document.querySelectorAll('#viewTabs button').forEach(b => b.classList.toggle('on', b.dataset.v===view));
+  const isSet = view==='settings', isSearch = view==='search';
+  $('settingsPanel').classList.toggle('hidden', !isSet);
+  $('list').classList.toggle('hidden', isSet);
+  $('chips').classList.toggle('hidden', isSet || view==='money');
+  $('q').classList.toggle('hidden', !isSearch);
+  $('fab').classList.toggle('hidden', isSet);
+  if(isSet) return;
+  if(isSearch) return renderSearch();
+  updateMoneyBadge();
+  if(view==='money') return renderMoney();
+  if(view==='cal') return renderCal();
+  const t = todayStr();
+  const list = items.filter(matchFilter);
+
+  const overdue = list.filter(i => i.type==='task' && !i.done && i.date && i.date < t);
+  const upcoming = list.filter(i => i.date && i.date >= t && !(i.type==='task' && i.done));
+  const noDate = list.filter(i => i.type==='task' && !i.done && !i.date);
+  const past = list.filter(i => (i.type==='task' && i.done) || (i.type==='event' && i.date && i.date < t) || (i.type==='event' && !i.date));
+
+  let html = '';
+  if(overdue.length){
+    html += `<div class="group-title warn"><span>⚠ 期限切れ</span><span>${overdue.length}件</span></div>`;
+    html += overdue.sort((a,b)=>a.date.localeCompare(b.date)).map(itemHTML).join('');
+  }
+  const byDate = {};
+  upcoming.forEach(i => (byDate[i.date] ??= []).push(i));
+  // 今日は予定がなくても見出しを出す
+  if(filter==='all' || filter==='event' || byDate[t]) byDate[t] ??= [];
+  Object.keys(byDate).sort().forEach(d => {
+    const g = byDate[d].sort(byTime);
+    html += `<div class="group-title ${d===t?'today-g':''}"><span>${dateLabel(d)}</span><span>${g.length?g.length+'件':''}${costTag(g)}</span></div>`;
+    html += g.length ? g.map(itemHTML).join('') : `<div class="empty" style="padding:10px 0">予定なし</div>`;
+  });
+  if(noDate.length){
+    html += `<div class="group-title"><span>日付なしのタスク</span><span>${noDate.length}件${costTag(noDate)}</span></div>`;
+    html += noDate.sort((a,b)=>a.createdAt-b.createdAt).map(itemHTML).join('');
+  }
+  if(past.length){
+    const sorted = past.sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,50);
+    html += `<details ${past.some(p=>p.id===openId)?'open':''}><summary>完了・過去（${past.length}件）</summary>${sorted.map(itemHTML).join('')}</details>`;
+  }
+  if(!items.length) html = `<div class="empty">まだ何もありません。<br>右下の＋から追加してみてください。</div>`;
+  $('list').innerHTML = html;
+}
+
+/* ========= 検索 ========= */
+// 全角・半角、大文字・小文字、ひらがな・カタカナの違いを気にせず探す
+const norm = s => String(s||'').normalize('NFKC').toLowerCase()
+  .replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+function searchTerms(){ return norm($('q').value).split(/\s+/).filter(Boolean); }
+function highlight(text, terms){
+  const src = String(text||'');
+  const n = norm(src);
+  // NFKCで長さが変わる文字があるときは強調だけ諦める
+  if(n.length !== src.length) return esc(src);
+  const marks = new Array(src.length).fill(false);
+  terms.forEach(t => { let p = n.indexOf(t); while(p >= 0){ for(let k=p;k<p+t.length;k++) marks[k]=true; p = n.indexOf(t, p+1); } });
+  let out = '', on = false;
+  for(let k=0;k<src.length;k++){
+    if(marks[k] && !on){ out += '<mark>'; on = true; }
+    if(!marks[k] && on){ out += '</mark>'; on = false; }
+    out += esc(src[k]);
+  }
+  return out + (on ? '</mark>' : '');
+}
+function renderSearch(){
+  const terms = searchTerms();
+  if(!terms.length){
+    $('list').innerHTML = `<div class="empty">キーワードを入れると、予定・タスク・場所・メモから探します。<br>完了したものや過去の予定も探せます。</div>`;
+    return;
+  }
+  const t = todayStr();
+  const hits = items
+    .filter(matchFilter)
+    .filter(i => { const hay = norm(i.title + ' ' + i.memo + ' ' + (i.place||'')); return terms.every(w => hay.includes(w)); });
+  const future = hits.filter(i => i.date && i.date >= t && !(i.type==='task' && i.done)).sort((a,b)=>a.date.localeCompare(b.date) || byTime(a,b));
+  const noDate = hits.filter(i => !i.date && !(i.type==='task' && i.done));
+  const rest = hits.filter(i => !future.includes(i) && !noDate.includes(i)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  const sec = (title, arr) => arr.length
+    ? `<div class="group-title"><span>${title}</span><span>${arr.length}件</span></div>` + arr.map(i => itemHTML(i, terms)).join('')
+    : '';
+  let html = `<div class="group-title today-g"><span>「${esc($('q').value.trim())}」の検索結果</span><span>${hits.length}件</span></div>`;
+  html += sec('これから', future) + sec('日付なし', noDate) + sec('過去・完了', rest);
+  if(!hits.length) html += `<div class="empty">見つかりませんでした</div>`;
+  $('list').innerHTML = html;
+}
+
+
+
+/* ========= バイトの給与計算 ========= */
+const toMin = hm => { const [h,m] = hm.split(':').map(Number); return h*60 + m; };
+function shiftPay(i){
+  const wage = i.wage || settings.wage || 0;
+  if(!i.time || !i.end || !wage) return {pay:0, minutes:0, detail: wage ? '' : '時給が未設定です'};
+  let s = toMin(i.time), e = toMin(i.end);
+  if(e <= s) e += 24*60;                       // 日をまたぐシフト
+  const breakMin = Math.min(i.breakMin || 0, e - s);
+  const minutes = e - s - breakMin;
+  // 深夜（22:00〜翌5:00）の時間
+  let night = 0;
+  if(settings.nightBonus){
+    const ov = (a,b) => Math.max(0, Math.min(e,b) - Math.max(s,a));
+    night = ov(22*60, 29*60) + ov(-2*60, 5*60) + ov(46*60, 53*60);
+    night = Math.max(0, Math.min(night, minutes));
+  }
+  const base = wage * minutes / 60;
+  const bonus = wage * 0.25 * night / 60;
+  const trans = settings.transport || 0;
+  const pay = Math.floor(base + bonus + trans);
+  const h = Math.floor(minutes/60), m = minutes%60;
+  const detail = `${h}時間${m?m+'分':''} × ${yen(wage)}${night ? ` ＋深夜${Math.round(night/6)/10}時間分` : ''}${trans ? ` ＋交通費${yen(trans)}` : ''}`;
+  return {pay, minutes, detail};
+}
+function closingOf(y, m){                       // その月の締め日（m は 0〜11）
+  const last = new Date(y, m+1, 0).getDate();
+  const day = settings.closeDay==='end' || !settings.closeDay ? last : Math.min(Number(settings.closeDay), last);
+  return ymd(new Date(y, m, day));
+}
+// 給料日 pd（YYYY-MM-DD）に支払われる分の勤務期間
+function workRangeFor(pd){
+  const [y,m] = pd.split('-').map(Number);
+  const cm = (m-1) - (settings.payMonth==='same' ? 0 : 1);   // 締めの月
+  const end = closingOf(y, cm);
+  const start = addDays(closingOf(y, cm-1), 1);
+  return {start, end};
+}
+function earningsFor(pd, withTent=false){
+  const {start, end} = workRangeFor(pd);
+  const t = todayStr();
+  const shifts = items.filter(i => i.work && i.date && i.date >= start && i.date <= end && (withTent || !i.tentative));
+  let done = 0, plan = 0, minutes = 0;
+  shifts.forEach(i => { const r = shiftPay(i); minutes += r.minutes; if(i.date <= t) done += r.pay; else plan += r.pay; });
+  return {start, end, done, plan, total: done + plan, count: shifts.length, minutes};
+}
+
+/* ========= 給料日からの出費 ========= */
+function paydayOf(y, m){            // m は 0〜11
+  const last = new Date(y, m+1, 0).getDate();
+  const day = settings.payDay==='end' ? last : Math.min(Number(settings.payDay), last);
+  const d = new Date(y, m, day);
+  if(settings.payShift !== false){ while(d.getDay()===0 || d.getDay()===6) d.setDate(d.getDate()-1); }
+  return ymd(d);
+}
+function payPeriod(){
+  const t = todayStr();
+  const [y,m] = t.split('-').map(Number);
+  const thisPd = paydayOf(y, m-1);
+  if(t >= thisPd) return {start: thisPd, next: paydayOf(y, m)};
+  return {start: paydayOf(y, m-2), next: thisPd};
+}
+const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5);
+let moneySel = null;   // グラフでタップした日
+
+function moneyCardHTML(){
+  const shiftMode = settings.payMode==='shift';
+  if(!settings.payDay || (!settings.payAmt && !shiftMode)){
+    return `<div class="card money-hint"><span>💴 給料日と支給額（またはバイトの時給）を入れると、給料日から使った額と残りが見られます</span>
+      <button class="btn" data-act="goPay">給料を設定する</button></div>`;
+  }
+  const t = todayStr();
+  const {start, next} = payPeriod();
+  const inRange = (d, a, b) => d && d >= a && d < b;
+  const withCost = items.filter(i => i.cost);
+  const usedItems = withCost.filter(i => inRange(i.date, start, addDays(t,1)));
+  const planItems = withCost.filter(i => inRange(i.date, addDays(t,1), next));
+  const used = sumCost(usedItems), planned = sumCost(planItems);
+  let pay = settings.payAmt || 0, payNote = `支給額 ${yen(pay)} のうち`, nextEst = '';
+  if(shiftMode){
+    const cur = earningsFor(start), nx = earningsFor(next);
+    if(cur.total > 0){ pay = cur.total; payNote = `今回の給料 ${yen(pay)}（${md(cur.start)}〜${md(cur.end)} の勤務 ${cur.count}回 から計算）のうち`; }
+    else payNote = settings.payAmt ? `前回分のシフトがないので、設定の金額 ${yen(pay)} のうち` : '前回分のシフトが入っていません';
+    const hh = Math.floor(nx.minutes/60);
+    nextEst = `<div class="next-pay">
+      <div class="np-head"><span>${md(next)} の給料 見込み</span><b>${yen(nx.total)}</b></div>
+      <div class="np-sub">${md(nx.start)}〜${md(nx.end)} の勤務 ${nx.count}回・${hh}時間 ／ 働いた分 ${yen(nx.done)} ＋ これからのシフト ${yen(nx.plan)}</div>
+      ${nx.total ? `<div class="meter thin"><span class="m-used" style="width:${nx.done/nx.total*100}%"></span><span class="m-plan" style="width:${nx.plan/nx.total*100}%"></span></div>` : ''}
+    </div>`;
+  }
+  if(!pay) pay = 1;
+  const left = pay - used - planned;
+  const tentPlan = tentCost(planItems) + tentCost(usedItems);
+  const tentNote = tentPlan ? `<div class="tent-note">仮の予定 ${yen(tentPlan)} ／ 確定すると残り <b>${yen(left - tentPlan)}</b></div>` : '';
+  const daysLeft = Math.max(1, daysBetween(t, next));     // 今日を含めた残り日数
+  const perDay = Math.max(0, Math.floor(left / daysLeft));
+  const pct = v => Math.max(0, Math.min(100, v / pay * 100));
+  const over = left < 0;
+
+  // 日ごとの棒グラフ
+  const n = daysBetween(start, next);
+  const daily = Array.from({length:n}, (_,k) => {
+    const ds = addDays(start, k);
+    const its = withCost.filter(i => i.date===ds);
+    return {ds, sum: sumCost(its), its, future: ds > t};
+  });
+  const max = Math.max(1, ...daily.map(d => d.sum));
+  const W = 320, H = 92, gap = 2, bw = (W - gap*(n-1)) / n;
+  const bars = daily.map((d,k) => {
+    const h = d.sum ? Math.max(3, d.sum / max * (H-14)) : 0;
+    const x = k*(bw+gap), y = H - h;
+    const sel = moneySel===d.ds;
+    return `<g data-act="moneyDay" data-d="${d.ds}" style="cursor:pointer">
+      <rect x="${x}" y="0" width="${bw+gap}" height="${H}" fill="transparent"/>
+      ${h ? `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="${Math.min(3,bw/2)}" class="${d.future?'bar-plan':'bar-used'}${sel?' bar-sel':''}"/>` : ''}
+      ${d.ds===t ? `<line x1="${x+bw/2}" x2="${x+bw/2}" y1="0" y2="${H}" class="bar-today"/>` : ''}
+    </g>`;
+  }).join('');
+  const selDay = daily.find(d => d.ds===moneySel);
+  const tip = selDay
+    ? `<b>${md(selDay.ds)}</b>　${selDay.sum ? `${selDay.future?'予定':'使った額'} ${yen(selDay.sum)}（${selDay.its.map(i=>esc(i.title)).slice(0,3).join('・')}${selDay.its.length>3?' ほか':''}）` : '出費なし'}`
+    : '棒をタップすると、その日の内訳が見られます';
+
+  return `<div class="card money">
+    <div class="money-head"><span>💴 給料日から</span><span class="money-range">${md(start)} 〜 ${md(addDays(next,-1))}</span></div>
+    <div class="money-hero ${over?'over':''}"><span class="lbl">${over?'予算オーバー':'残り'}</span>${yen(Math.abs(left))}</div>
+    <div class="money-sub">${payNote}</div>
+    <div class="meter" role="img" aria-label="使った額 ${used}円、予定 ${planned}円、残り ${Math.max(0,left)}円">
+      ${used ? `<span class="m-used" style="width:${pct(used)}%"></span>` : ''}
+      ${planned ? `<span class="m-plan" style="width:${pct(planned)}%"></span>` : ''}
+    </div>
+    <div class="money-legend">
+      <span><i class="lg-used"></i>使った ${yen(used)}</span>
+      <span><i class="lg-plan"></i>予定 ${yen(planned)}</span>
+      <span><i class="lg-left"></i>残り ${yen(Math.max(0,left))}</span>
+    </div>
+    ${tentNote}
+    <div class="money-next">次の給料日 <b>${md(next)}</b> まで あと<b>${daysBetween(t,next)}日</b>　·　1日あたり <b>${yen(perDay)}</b></div>
+    <svg class="money-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      <line x1="0" x2="${W}" y1="${H-.5}" y2="${H-.5}" class="bar-base"/>${bars}
+    </svg>
+    <div class="money-axis"><span>${md(start)}</span><span>${md(addDays(next,-1))}</span></div>
+    <div class="money-tip">${tip}</div>
+    ${nextEst}
+  </div>`;
+}
+
+
+
+/* ========= これからの給料と出費の見通し ========= */
+const payReady = () => settings.payDay && (settings.payAmt || settings.payMode==='shift');
+function nextPaydayAfter(pd){ const [y,m] = pd.split('-').map(Number); return paydayOf(y, m); }   // m は1始まりなので翌月
+// 過去のシフトから「1回あたり」の目安を出す
+function shiftAverage(){
+  const done = items.filter(i => i.work && i.time && i.end).map(shiftPay).filter(r => r.minutes > 0);
+  if(!done.length) return {minutes: 480, pay: null};
+  const m = done.reduce((a,r)=>a+r.minutes,0) / done.length, p = done.reduce((a,r)=>a+r.pay,0) / done.length;
+  return {minutes: m, pay: p};
+}
+// 給料日 pd から次の給料日までの見通し
+function periodOutlook(pd, withTent=false){
+  const t = todayStr();
+  const nx = nextPaydayAfter(pd);
+  const shiftMode = settings.payMode==='shift';
+  const e = shiftMode ? earningsFor(pd, withTent) : null;
+  const income = shiftMode ? e.total : (settings.payAmt || 0);
+  const inRange = items.filter(i => i.cost && i.date && i.date >= pd && i.date < nx);
+  const spend = sumCost(inRange) + (withTent ? tentCost(inRange) : 0);
+  const balance = income - spend;
+  const o = {pd, nx, income, spend, balance, shiftMode, work: e};
+  if(balance < 0){
+    const wage = settings.wage || 0;
+    o.short = -balance;
+    if(wage){
+      o.hours = Math.ceil(o.short / wage * 2) / 2;          // 30分単位で切り上げ
+      const avg = shiftAverage();
+      const perShift = avg.pay || (wage * avg.minutes / 60 + (settings.transport || 0));
+      o.shifts = Math.ceil(o.short / perShift);
+      o.avgHours = Math.round(avg.minutes / 30) / 2;
+    }
+    if(shiftMode){
+      o.deadline = e.end;                                   // この日までの勤務がこの給料に入る
+      o.tooLate = e.end < t;
+    }
+  }
+  return o;
+}
+function upcomingOutlooks(n=3){
+  if(!payReady()) return [];
+  let pd = payPeriod().next;
+  const out = [];
+  for(let k=0; k<n; k++){ out.push(periodOutlook(pd)); pd = nextPaydayAfter(pd); }
+  return out;
+}
+function outlookMessage(o){
+  if(o.balance >= 0) return '';
+  let msg = `${yen(o.short)} 足りません`;
+  if(o.shiftMode && o.tooLate){
+    msg = `${yen(o.short)} 足りません。この給料に入る勤務（〜${md(o.deadline)}）はもう終わっているので、出費を減らすか、今の残りから回す必要があります`;
+    if(o.hours) msg += `（時給で ${o.hours}時間分）`;
+  } else if(o.hours){
+    msg = `あと <b>${o.hours}時間</b> 多く働く必要があります（${o.avgHours}時間のシフトなら約${o.shifts}回）`;
+    msg += o.shiftMode ? `。${md(o.deadline)} までの勤務がこの給料に入ります` : '（時給から計算した目安）';
+  } else msg += '。時給を設定すると、何時間働けばいいかも出ます';
+  return msg;
+}
+// 仮の予定も入れたときの見通し（仮の予定がある期間だけ）
+function tentRowHTML(o){
+  const w = periodOutlook(o.pd, true);
+  if(w.income===o.income && w.spend===o.spend) return '';
+  const diff = [];
+  if(w.spend!==o.spend) diff.push(`出費 ＋${yen(w.spend - o.spend)}`);
+  if(w.income!==o.income) diff.push(`給料 ＋${yen(w.income - o.income)}`);
+  return `<div class="tent-row"><div><span class="tent-badge">仮</span>の予定も入れると（${diff.join('・')}）</div>
+    <b class="${w.balance<0?'neg':'pos'}">${w.balance<0 ? '不足 ' + yen(w.short) : '余裕 ' + yen(w.balance)}</b>
+    ${w.balance<0 && o.balance>=0 ? `<div class="tent-msg">${outlookMessage(w)}</div>` : ''}</div>`;
+}
+function outlookHTML(){
+  const list = upcomingOutlooks(3);
+  if(!list.length) return '';
+  return `<div class="group-title"><span>これからの給料と出費</span><span>${list.filter(o=>o.balance<0).length ? '⚠ 不足あり' : ''}</span></div>` +
+    list.map(o => {
+      const over = o.balance < 0;
+      const total = Math.max(o.income, o.spend, 1);
+      return `<div class="card outlook ${over?'over':''}">
+        <div class="ol-head"><span>${md(o.pd)} 〜 ${md(addDays(o.nx,-1))}</span><b class="${over?'neg':'pos'}">${over ? '不足 ' + yen(o.short) : '余裕 ' + yen(o.balance)}</b></div>
+        <div class="ol-bars">
+          <div class="ol-row"><span>給料${o.shiftMode ? '（見込み）' : ''}</span><div class="ol-track"><i class="ol-in" style="width:${o.income/total*100}%"></i></div><em>${yen(o.income)}</em></div>
+          <div class="ol-row"><span>予定の出費</span><div class="ol-track"><i class="ol-out" style="width:${o.spend/total*100}%"></i></div><em>${yen(o.spend)}</em></div>
+        </div>
+        ${o.shiftMode ? `<div class="ol-note">給料は ${md(o.work.start)}〜${md(o.work.end)} の勤務 ${o.work.count}回 から計算</div>` : ''}
+        ${over ? `<div class="ol-warn">⚠ ${outlookMessage(o)}</div>` : ''}
+        ${tentRowHTML(o)}
+      </div>`;
+    }).join('');
+}
+// 予定を追加・変更したときに、足りなくなる給料期間があれば知らせる
+function checkShortfall(changed){
+  if(!payReady()) return;
+  const list = upcomingOutlooks(3);
+  updateMoneyBadge(list);
+  const hit = list.find(o => o.balance < 0 && changed.some(i => (i.cost || i.work) && i.date && i.date >= o.pd && i.date < o.nx)) ||
+              list.find(o => o.balance < 0 && changed.some(i => i.work && o.work && i.date >= o.work.start && i.date <= o.work.end));
+  if(!hit){
+    // 仮の予定を入れたときは「確定したら足りなくなるか」を知らせる
+    const tents = changed.filter(i => i.tentative && i.date);
+    if(!tents.length) return;
+    let pd = payPeriod().next;
+    for(let k=0; k<3; k++){
+      const w = periodOutlook(pd, true), f = periodOutlook(pd);
+      if(w.balance < 0 && f.balance >= 0 && tents.some(i => (i.date >= pd && i.date < w.nx) || (w.work && i.work && i.date >= w.work.start && i.date <= w.work.end))){
+        const m = outlookMessage(w).replace(/<[^>]+>/g,'');
+        setTimeout(() => toast(`この仮の予定が確定すると、${md(pd)}からの給料期間：${m}`, 7000), 600);
+        return;
+      }
+      pd = w.nx;
+    }
+    return;
+  }
+  const plain = outlookMessage(hit).replace(/<[^>]+>/g,'');
+  setTimeout(() => toast(`⚠ ${md(hit.pd)}からの給料期間：${plain}`, 7000, true), 600);
+}
+function updateMoneyBadge(list = upcomingOutlooks(3)){
+  const b = document.querySelector('#viewTabs [data-v="money"]');
+  if(b) b.classList.toggle('alert', list.some(o => o.balance < 0));
+}
+
+/* ========= 費用タブ ========= */
+function renderMoney(){
+  const t = todayStr();
+  let html = moneyCardHTML() + outlookHTML();
+  const sec = (title, arr, extra='') => `<div class="group-title"><span>${title}</span><span>${arr.length}件${extra}</span></div>` +
+    (arr.length ? arr.map(i => itemHTML(i, [])).join('') : `<div class="empty" style="padding:12px 0">ありません</div>`);
+  if(settings.payDay && (settings.payAmt || settings.payMode==='shift')){
+    const {start, next} = payPeriod();
+    const withCost = items.filter(i => i.cost && i.date);
+    const used = withCost.filter(i => i.date >= start && i.date <= t).sort((a,b) => b.date.localeCompare(a.date) || byTime(a,b));
+    const plan = withCost.filter(i => i.date > t && i.date < next).sort((a,b) => a.date.localeCompare(b.date) || byTime(a,b));
+    html += sec(`使った出費（${md(start)}〜今日）`, used, ` · ${yen(sumCost(used))}`);
+    html += sec(`これからの出費（〜${md(addDays(next,-1))}）`, plan, ` · ${yen(sumCost(plan))}`);
+    if(settings.payMode==='shift'){
+      const r = workRangeFor(next);
+      const shifts = items.filter(i => i.work && i.date && i.date >= r.start && i.date <= r.end).sort((a,b) => a.date.localeCompare(b.date));
+      const earn = shifts.reduce((a,i) => a + shiftPay(i).pay, 0);
+      html += sec(`${md(next)} の給料に入るシフト（${md(r.start)}〜${md(r.end)}）`, shifts, ` · <span class="earn">+${yen(earn)}</span>`);
+    }
+  }
+  // 日付なしで費用があるもの
+  const noDate = items.filter(i => i.cost && !i.date);
+  if(noDate.length) html += sec('日付なしの出費', noDate, ` · ${yen(sumCost(noDate))}`);
+  $('list').innerHTML = html;
+}
+
+/* ========= カレンダー表示 ========= */
+function itemsOn(ds, list){
+  return list.filter(i => i.date===ds).sort(byTime);
+}
+const modeTabs = () => `<div class="seg">
+    <button class="${calMode==='month'?'on':''}" data-act="calMode" data-m="month">月</button>
+    <button class="${calMode==='week'?'on':''}" data-act="calMode" data-m="week">週</button>
+  </div>`;
+
+function weekStartOf(ds){ const [y,m,d]=ds.split('-').map(Number); const dt=new Date(y,m-1,d); return addDays(ds, -dt.getDay()); }
+
+function renderWeek(){
+  const t = todayStr();
+  const list = items.filter(matchFilter);
+  weekStart ??= weekStartOf(t);
+  const end = addDays(weekStart, 6);
+  const [y1,m1,d1] = weekStart.split('-').map(Number), [,m2,d2] = end.split('-').map(Number);
+  let total = 0, weekCost = 0, weekEarn = 0;
+  let days = '';
+  for(let k=0; k<7; k++){
+    const ds = addDays(weekStart, k);
+    const dayItems = itemsOn(ds, list);
+    total += dayItems.length; weekCost += sumCost(dayItems);
+    weekEarn += dayItems.filter(i => i.work).reduce((a,i) => a + shiftPay(i).pay, 0);
+    const [,,dd] = ds.split('-').map(Number);
+    const cls = ['wk-day', ds===t?'today':'', k===0?'sun':k===6?'sat':'', ds<t?'past':''].join(' ');
+    days += `<div class="${cls}">
+      <div class="wk-label">
+        <div class="wk-date"><span class="wk-n">${dd}</span><span class="wk-w">${WD[k]}</span></div>
+        ${ds===t ? '<span class="wk-today">今日</span>' : ''}
+        ${sumCost(dayItems) ? `<div class="wk-cost">${yen(sumCost(dayItems))}</div>` : ''}
+      </div>
+      <div class="wk-items">
+        ${dayItems.map(itemHTML).join('')}
+        ${addingOn===ds
+          ? `<div class="item">${editorHTML({type:'event', title:'', date:ds, time:'', memo:''}, 'new')}</div>`
+          : `<div class="wk-foot">${dayItems.length ? '' : '<span class="wk-empty">予定なし</span>'}<button class="wk-add" data-act="addOnDay" data-d="${ds}">＋ 追加</button></div>`}
+      </div>
+    </div>`;
+  }
+  $('list').innerHTML = `${modeTabs()}
+  <div class="cal-head">
+    <button data-act="prevW" aria-label="前の週">‹</button>
+    <b>${m1}/${d1} 〜 ${m2}/${d2}</b>
+    <button data-act="nextW" aria-label="次の週">›</button>
+    <button class="mini" data-act="thisW">今週</button>
+  </div>
+  <div class="wk-sum">この週の予定・タスク ${total}件<span class="sum-cost">${weekEarn ? `<span class="earn">収入 +${yen(weekEarn)}</span>　` : ''}${weekCost ? `費用 ${yen(weekCost)}` : ''}</span></div>
+  <div class="week">${days}</div>`;
+}
+
+function renderCal(){
+  if(calMode==='week') return renderWeek();
+  const t = todayStr();
+  const list = items.filter(matchFilter);
+  const first = new Date(calY, calM, 1);
+  const last = new Date(calY, calM+1, 0);
+  let cur = new Date(calY, calM, 1 - first.getDay());   // 日曜はじまり
+
+  let html = `${modeTabs()}<div class="cal-head">
+    <button data-act="prevM" aria-label="前の月">‹</button>
+    <b>${calY}年${calM+1}月</b>
+    <button data-act="nextM" aria-label="次の月">›</button>
+    <button class="mini" data-act="thisM">今日</button>
+  </div>
+  <div class="cal">
+    <div class="cal-row">${[...WD].map(w=>`<div class="cal-wd">${w}</div>`).join('')}</div>`;
+
+  while(cur <= last){
+    let row = '', weekHasSel = false;
+    for(let k=0; k<7; k++){
+      const ds = ymd(cur);
+      const dayItems = itemsOn(ds, list);
+      const dots = dayItems.slice(0,6).map(i =>
+        `<span class="dot ${i.type==='event' ? 'ev' : (i.done ? 'dn' : 'tk')} ${i.tentative?'tent':''}"></span>`).join('');
+      const cls = ['cal-day',
+        cur.getMonth()!==calM ? 'out' : '',
+        k===0 ? 'sun' : k===6 ? 'sat' : '',
+        ds===t ? 'today' : '',
+        ds===selDate ? 'sel' : ''].join(' ');
+      if(ds===selDate) weekHasSel = true;
+      row += `<button class="${cls}" data-act="pickDay" data-d="${ds}">
+        <span class="n">${cur.getDate()}</span>
+        <span class="dots">${dots}${dayItems.length>6 ? '<span class="more">+</span>' : ''}</span>
+      </button>`;
+      cur.setDate(cur.getDate()+1);
+    }
+    html += `<div class="cal-row">${row}</div>`;
+    // 選んだ日の予定は、その週のすぐ下に開く
+    if(weekHasSel) html += dayPanelHTML(selDate, list);
+  }
+  const monthItems = list.filter(i => i.date && i.date.startsWith(`${calY}-${pad(calM+1)}`));
+  const mCost = sumCost(monthItems);
+  html += `</div>
+  ${mCost ? `<div class="wk-sum" style="margin-top:10px">${calM+1}月の費用 合計<span class="sum-cost">${yen(mCost)}</span></div>` : ''}
+  <div class="legend">
+    <span><i class="dot ev"></i>予定</span><span><i class="dot tk"></i>タスク</span><span><i class="dot dn"></i>完了</span>
+  </div>`;
+  $('list').innerHTML = html;
+}
+
+function dayPanelHTML(ds, list){
+  const dayItems = itemsOn(ds, list);
+  return `<div class="cal-panel">
+    <div class="p-title">${dateLabel(ds)}${costTag(dayItems)}</div>
+    ${dayItems.length ? dayItems.map(itemHTML).join('') : `<div class="empty" style="padding:8px 0">予定なし</div>`}
+    ${addingOn===ds
+      ? `<div class="item">${editorHTML({type:'event', title:'', date:ds, time:'', memo:''}, 'new')}</div>`
+      : `<div class="actions"><button class="btn ghost" data-act="addOnDay">＋ この日に追加</button></div>`}
+  </div>`;
+}
+
+function itemHTML(i, terms){
+  const searching = Array.isArray(terms);   // 検索結果のときは日付とメモも出す
+  const isOpen = openId===i.id;
+  const lead = i.type==='task'
+    ? `<button class="check ${i.done?'done':''}" data-act="toggle" data-id="${i.id}" aria-label="完了">${i.done?'✓':''}</button>`
+    : `<span class="badge ev ${i.work?'work':''}">${i.time ? esc(i.time) + (i.work && i.end ? '<br><small>〜' + esc(i.end) + '</small>' : '') : '終日'}</span>`;
+  const extra = [];
+  if(i.type==='task' && i.time) extra.push(`<span class="badge tk">${esc(i.time)}</span>`);
+  if(i.type==='task' && i.date && i.date < todayStr() && !i.done) extra.push(`<span class="badge tk">${md(i.date)}</span>`);
+  if(i.memo && !searching) extra.push(`<span class="memo-dot">📝</span>`);
+  if(i.cost) extra.push(`<span class="cost">${yen(i.cost)}</span>`);
+  if(i.work && i.time && i.end) extra.push(`<span class="earn">+${yen(shiftPay(i).pay)}</span>`);
+  if(searching) extra.push(`<span class="when">${i.date ? md(i.date) : '日付なし'}</span>`);
+  let titleHTML = searching
+    ? `${highlight(i.title, terms)}${i.memo ? `<div class="memo-line">📝 ${highlight(i.memo, terms)}</div>` : ''}`
+    : esc(i.title);
+  if(i.type==='event' && i.place){
+    const placeHTML = searching ? highlight(i.place, terms) : esc(i.place);
+    titleHTML += `<div class="memo-line">📍 ${placeHTML}${travelShort(i)}</div>`;
+  }
+  if(i.tentative) titleHTML = `<span class="tent-badge">仮</span>` + titleHTML;
+  return `<div class="item ${i.done?'done':''} ${i.tentative?'tentative':''}">
+    <div class="item-head" data-act="open" data-id="${i.id}">
+      ${lead}<span class="title">${titleHTML}</span>${extra.join('')}
+    </div>
+    ${isOpen ? editorHTML(i, 'edit') : ''}
+  </div>`;
+}
+
+function editorHTML(i, mode){
+  return `<div class="detail" data-editor="${mode}" data-id="${i.id||''}">
+    <label>種類</label>
+    <div class="row">
+      <select data-f="type">
+        <option value="event" ${i.type==='event' && !i.work?'selected':''}>予定</option>
+        <option value="work" ${i.work?'selected':''}>バイト</option>
+        <option value="task" ${i.type==='task'?'selected':''}>タスク</option>
+      </select>
+    </div>
+    <div class="hist" data-hist>${histHTML(i.work ? 'work' : i.type, i.id)}</div>
+    <label class="check-line"><input type="checkbox" data-f="tentative" ${i.tentative?'checked':''}>仮の予定（入るかもしれない）</label>
+    <label>タイトル</label>
+    <input data-f="title" value="${esc(i.title)}">
+    <div class="row">
+      <div><label>日付（タスクは期限）</label><input type="date" data-f="date" value="${esc(i.date)}"></div>
+      <div><label>時刻</label><input type="time" data-f="time" value="${esc(i.time)}"></div>
+    </div>
+    <div class="work-fields ${i.work?'':'hidden'}">
+      <div class="row">
+        <div><label>終了時刻</label><input type="time" data-f="end" value="${esc(i.end||'')}"></div>
+        <div><label>休憩（分）</label><input data-f="breakMin" inputmode="numeric" value="${i.breakMin||''}" placeholder="例：60"></div>
+      </div>
+      <label>時給（空なら設定の時給 ${settings.wage ? yen(settings.wage) : '未設定'}）</label>
+      <input data-f="wage" inputmode="numeric" value="${i.wage ?? ''}" placeholder="別のバイトなら入力">
+      ${i.work && i.time && i.end ? `<div class="earn-box">この日の給与 <b>${yen(shiftPay(i).pay)}</b><span>${shiftPay(i).detail}</span></div>` : ''}
+    </div>
+    <label>場所（予定のみ。入れると移動方法を自動で調べます）</label>
+    <input data-f="place" value="${esc(i.place||'')}" placeholder="例：渋谷駅、〇〇歯科 新宿">
+    <label>出発地（空なら自宅から）</label>
+    <input data-f="from" value="${esc(i.from||'')}" placeholder="${esc(settings.home ? '自宅：' + settings.home : '例：自宅の最寄り駅')}">
+    <label>費用（円）</label>
+    <input data-f="cost" inputmode="numeric" value="${i.cost ?? ''}" placeholder="例：1800（なければ空のまま）">
+    <label>メモ</label>
+    <textarea data-f="memo">${esc(i.memo)}</textarea>
+    ${mode==='edit' && i.type==='event' && i.place ? travelCardHTML(i) : ''}
+    <div class="actions">
+      <button class="btn" data-act="${mode==='new'?'create':'save'}">${mode==='new'?'追加':'保存'}</button>
+      ${mode==='edit' && i.tentative ? `<button class="btn ghost" data-act="confirm">確定にする</button>` : ''}
+      ${mode==='edit' ? `<button class="btn danger" data-act="delete">削除</button>` : `<button class="btn gray" data-act="cancelNew">やめる</button>`}
+    </div>
+  </div>`;
+}
+
+function readEditor(el){
+  const o = {};
+  el.querySelectorAll('[data-f]').forEach(f => o[f.dataset.f] = f.type==='checkbox' ? f.checked : f.value);
+  return o;
+}
+
+
+/* ========= 入力履歴 ========= */
+let histCache = [];
+function histEntries(kind, excludeId){
+  const src = items.filter(i => i.id!==excludeId && (
+    kind==='work' ? i.work : kind==='event' ? (i.type==='event' && !i.work && (i.time || i.place)) : false));
+  const map = new Map();
+  src.forEach(i => {
+    const e = kind==='work'
+      ? {title:i.title, time:i.time, end:i.end, breakMin:i.breakMin||'', wage:i.wage??'', place:i.place}
+      : {title:i.title, time:i.time, place:i.place, cost:i.cost??''};
+    const key = JSON.stringify(e);
+    const cur = map.get(key) || {e, n:0, last:0};
+    cur.n++; cur.last = Math.max(cur.last, i.createdAt || 0, Date.parse(i.date||'') || 0);
+    map.set(key, cur);
+  });
+  return [...map.values()].sort((a,b) => b.n - a.n || b.last - a.last).slice(0, 6).map(v => v.e);
+}
+function histHTML(kind, excludeId){
+  const list = histEntries(kind, excludeId);
+  if(!list.length) return '';
+  const idx = list.map(e => {           // 同じ内容は同じ番号を使う（増え続けないように）
+    const key = JSON.stringify(e);
+    let n = histCache.findIndex(x => JSON.stringify(x)===key);
+    if(n < 0){ histCache.push(e); n = histCache.length - 1; }
+    return n;
+  });
+  return `<div class="hist-title">🕘 履歴から入れる</div><div class="hist-chips">${list.map((e,k) => {
+    const time = e.time ? (e.end ? `${e.time}〜${e.end}` : e.time) : '';
+    const sub = [time, e.breakMin ? `休憩${e.breakMin}分` : '', e.place ? '📍' + e.place : '', e.cost ? yen(e.cost) : ''].filter(Boolean).join(' · ');
+    return `<button type="button" class="hist-chip" data-act="useHist" data-h="${idx[k]}"><b>${esc(e.title)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</button>`;
+  }).join('')}</div>`;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act="useHist"]'); if(!b) return;
+  const h = histCache[Number(b.dataset.h)]; const ed = b.closest('[data-editor]');
+  if(!h || !ed) return;
+  Object.entries(h).forEach(([k,v]) => { const f = ed.querySelector(`[data-f="${k}"]`); if(f) f.value = v ?? ''; });
+  ed.querySelectorAll('.hist-chip').forEach(c => c.classList.toggle('on', c===b));
+  toast('履歴から入れました');
+});
+
+/* 種類がバイトのときだけ入力欄を出す */
+document.addEventListener('change', e => {
+  if(e.target.matches('[data-editor] [data-f="type"]')){
+    const ed = e.target.closest('[data-editor]');
+    ed.querySelector('.work-fields').classList.toggle('hidden', e.target.value!=='work');
+    ed.querySelector('[data-hist]').innerHTML = histHTML(e.target.value, ed.dataset.id);
+  }
+});
+
+/* ========= 一覧の操作 ========= */
+$('list').addEventListener('click', e => {
+  const btn = e.target.closest('[data-act]');
+  if(!btn) return;
+  const act = btn.dataset.act;
+  if(act==='toggle'){
+    e.stopPropagation();
+    const it = items.find(x=>x.id===btn.dataset.id);
+    if(it){ it.done = !it.done; saveItems(); render(); toast(it.done?'完了にしました':'未完了に戻しました'); }
+    return;
+  }
+  if(act==='open'){
+    openId = openId===btn.dataset.id ? null : btn.dataset.id;
+    render(); return;
+  }
+  // カレンダーの操作
+  if(act==='prevM' || act==='nextM'){
+    calM += act==='prevM' ? -1 : 1;
+    if(calM<0){ calM=11; calY--; } if(calM>11){ calM=0; calY++; }
+    selDate = null; addingOn = null; render(); return;
+  }
+  if(act==='thisM'){
+    const n = new Date(); calY = n.getFullYear(); calM = n.getMonth();
+    selDate = todayStr(); addingOn = null; render(); return;
+  }
+  if(act==='pickDay'){
+    const d = btn.dataset.d;
+    selDate = selDate===d ? null : d; addingOn = null; openId = null;
+    const [y,m] = d.split('-').map(Number);
+    if(m-1!==calM){ calY = y; calM = m-1; }   // 前後の月の日を押したらその月へ
+    render(); return;
+  }
+  if(act==='moneyDay'){ moneySel = moneySel===btn.dataset.d ? null : btn.dataset.d; render(); return; }
+  if(act==='goPay'){ openSettings(); setTimeout(()=>$('payCard').scrollIntoView({block:'start'}), 50); return; }
+  if(act==='hidePayHint'){ settings.payHintHidden = true; saveSettings(); render(); return; }
+  if(act==='calMode'){
+    calMode = btn.dataset.m; localStorage.setItem('schedule-calmode', calMode);
+    addingOn = null; openId = null;
+    if(calMode==='week') weekStart = weekStartOf(selDate || todayStr());
+    else if(weekStart){ const [y,m] = weekStart.split('-').map(Number); calY = y; calM = m-1; }
+    render(); return;
+  }
+  if(act==='prevW' || act==='nextW'){ weekStart = addDays(weekStart, act==='prevW' ? -7 : 7); addingOn = null; openId = null; render(); return; }
+  if(act==='thisW'){ weekStart = weekStartOf(todayStr()); addingOn = null; render(); return; }
+  if(act==='addOnDay'){ addingOn = btn.dataset.d || selDate; openId = null; render();
+    const f = document.querySelector('#list [data-editor="new"] [data-f="title"]'); if(f) f.focus(); return; }
+  if(act==='cancelNew'){ addingOn = null; render(); return; }
+  const ed = btn.closest('[data-editor]');
+  if(!ed) return;
+  if(act==='create'){
+    const o = readEditor(ed);
+    if(!o.title.trim()){ toast('タイトルを入れてください'); return; }
+    const ni = normItem(o); items.push(ni); addingOn = null;
+    if(o.date) selDate = o.date;
+    saveItems(); render(); toast('追加しました'); autoTravel([ni]); checkShortfall([ni]); return;
+  }
+  const it = items.find(x=>x.id===ed.dataset.id);
+  if(act==='save' && it){
+    Object.assign(it, normItem({...it, ...readEditor(ed)}));
+    openId = null; saveItems(); render(); toast('保存しました'); autoTravel([it]); checkShortfall([it]);
+  }
+  if(act==='confirm' && it){
+    Object.assign(it, normItem({...it, ...readEditor(ed), tentative:false}));
+    openId = null; saveItems(); render(); toast('確定しました'); checkShortfall([it]); return;
+  }
+  if(act==='retravel' && it){
+    Object.assign(it, normItem({...it, ...readEditor(ed)}));
+    fetchTravel(it, true);
+  }
+  if(act==='delete' && it){
+    if(!confirm(`「${it.title}」を削除しますか？`)) return;
+    items = items.filter(x=>x.id!==it.id);
+    openId = null; saveItems(); render(); toast('削除しました');
+  }
+});
+
+$('viewTabs').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return;
+  view = b.dataset.v;
+  if(view!=='settings' && view!=='search') localStorage.setItem('schedule-view', view);
+  openId = null; addingOn = null;
+  if(view==='cal' && !selDate) selDate = todayStr();
+  if(view==='settings') fillSettings();
+  render();
+  window.scrollTo(0,0);
+  if(view==='search') $('q').focus();
+});
+
+$('q').addEventListener('input', () => { openId = null; addingOn = null; render(); });
+
+$('chips').addEventListener('click', e => {
+  const c = e.target.closest('.chip'); if(!c) return;
+  filter = c.dataset.f;
+  document.querySelectorAll('.chip').forEach(x=>x.classList.toggle('on', x===c));
+  render();
+});
+
+/* ========= 手動追加（ボタンのすぐ下に開く） ========= */
+$('manualBtn').addEventListener('click', () => {
+  const slot = $('manualSlot');
+  if(slot.innerHTML){ slot.innerHTML=''; return; }
+  slot.innerHTML = editorHTML({type:'event', title:'', date:todayStr(), time:'', memo:''}, 'new');
+  slot.querySelector('[data-f="title"]').focus();
+});
+$('manualSlot').addEventListener('click', e => {
+  const btn = e.target.closest('[data-act]'); if(!btn) return;
+  const ed = btn.closest('[data-editor]');
+  if(btn.dataset.act==='create'){
+    const o = readEditor(ed);
+    if(!o.title.trim()){ toast('タイトルを入れてください'); return; }
+    const ni = normItem(o); items.push(ni); saveItems();
+    $('manualSlot').innerHTML=''; closeSheet(); render(); toast('追加しました'); autoTravel([ni]); checkShortfall([ni]);
+  }
+  if(btn.dataset.act==='cancelNew') $('manualSlot').innerHTML='';
+});
+
+/* ========= AIで追加 ========= */
+$('aiBtn').addEventListener('click', async () => {
+  const text = $('aiInput').value.trim();
+  if(!text){ toast('文章を入れてください'); return; }
+  if(!settings.geminiKey){ toast('設定でGemini APIキーを入れてください'); closeSheet(); openSettings(); return; }
+  const btn = $('aiBtn'); btn.disabled = true; $('aiStatus').textContent = 'AIが読み取り中…';
+  try{
+    const res = await parseWithGemini(text);
+    if(!res.length){ $('aiStatus').textContent = '予定やタスクが見つかりませんでした'; return; }
+    pending = res.map(normItem);
+    $('aiStatus').textContent = '';
+    renderPreview();
+  }catch(err){
+    $('aiStatus').textContent = 'エラー：' + err.message;
+  }finally{ btn.disabled = false; }
+});
+
+async function parseWithGemini(text){
+  const now = new Date();
+  const prompt =
+`あなたは日本語のスケジュール入力を整理するアシスタントです。
+今日は ${ymd(now)}（${WD[now.getDay()]}曜日）、現在時刻は ${pad(now.getHours())}:${pad(now.getMinutes())} です。
+次の文章から「予定」と「タスク」を取り出し、JSONだけを返してください。
+
+ルール:
+- 決まった日時に起きる出来事（会議、通院、約束など）は type "event"
+- やるべきこと・締め切りのあるもの（〜までに、〜する、提出など）は type "task"。date は期限日
+- date は YYYY-MM-DD。「明日」「来週月曜」「金曜」などは今日を基準に計算。わからなければ ""
+- time は 24時間表記 HH:MM。なければ ""
+- title は短く。補足は memo へ
+- 行き先（駅名・店名・住所など）があれば place に入れる。なければ ""
+- 金額（〜円、〜千円、予算など）があれば cost に円の数値で入れる。なければ null（バイトの給料は cost に入れない）
+- バイト・シフト・出勤など働く予定は type "event"、work を true にし、終わりの時刻を end（HH:MM）に入れる。休憩の分数がわかれば breakMin に入れる
+- 「10-18時」のような書き方は time "10:00"、end "18:00"
+- 「〜かも」「未定」「仮」「入るかもしれない」など確定していないものは tentative を true にする
+- 出力形式: {"items":[{"type":"event","title":"","date":"","time":"","place":"","cost":null,"work":false,"end":"","breakMin":0,"tentative":false,"memo":""}]}
+
+文章:
+${text}`;
+  const parsed = await callGemini(prompt);
+  return Array.isArray(parsed.items) ? parsed.items : [];
+}
+
+/* ========= 移動方法 ========= */
+// まずブラウザから直接、つながらなければ自分のサーバー（/api/gemini）経由で送る
+async function geminiRequest(model, body){
+  const direct = () => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    method:'POST',
+    headers:{'Content-Type':'application/json','x-goog-api-key':settings.geminiKey},
+    body: JSON.stringify(body)
+  });
+  const viaServer = () => fetch('/api/gemini', {
+    method:'POST',
+    headers:{'Content-Type':'application/json','x-gemini-key':settings.geminiKey,'x-app-secret':settings.syncSecret||''},
+    body: JSON.stringify({model, body})
+  });
+  let r, firstErr;
+  for(const send of [direct, direct, viaServer]){   // 直接を2回まで試して、だめならサーバー経由
+    try{ r = await send(); break; }
+    catch(e){ firstErr ??= e; await new Promise(res => setTimeout(res, 600)); }
+  }
+  if(!r) throw new Error('通信できませんでした（' + (firstErr?.message || '不明') + '）。電波の良い所でもう一度試してください');
+  const text = await r.text();
+  let j; try{ j = JSON.parse(text); }catch(e){
+    if(r.status===404) throw new Error('Geminiにつながりませんでした。Vercelで公開したページから開くと使えます（プレビュー画面では使えません）');
+    throw new Error('Geminiの返事を読めませんでした（HTTP ' + r.status + '）');
+  }
+  if(!r.ok){ const err = new Error(j.error?.message || ('HTTP '+r.status)); err.status = r.status; throw err; }
+  return j;
+}
+
+/* ---- キーで使えるモデルを調べて、自動で選ぶ ---- */
+const MODEL_FALLBACKS = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+const keyTag = () => (settings.geminiKey || '').slice(-6);
+async function fetchModelList(){
+  const direct = () => fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', {headers:{'x-goog-api-key':settings.geminiKey}});
+  const viaServer = () => fetch('/api/gemini', {method:'POST',
+    headers:{'Content-Type':'application/json','x-gemini-key':settings.geminiKey,'x-app-secret':settings.syncSecret||''},
+    body: JSON.stringify({list:true})});
+  let r;
+  for(const send of [direct, viaServer]){ try{ r = await send(); if(r.ok) break; }catch(e){} }
+  if(!r || !r.ok){
+    let msg = 'モデルの一覧を取れませんでした';
+    try{ const j = await r.json(); if(j.error?.message) msg += '：' + j.error.message; }catch(e){}
+    const err = new Error(msg); err.status = r?.status; throw err;
+  }
+  const j = await r.json();
+  return rankModels(j.models || []);
+}
+// 新しい版・flash を優先。画像生成や音声用などは除く
+function rankModels(models){
+  const names = models
+    .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .map(m => String(m.name).replace(/^models\//, ''))
+    .filter(n => /^gemini-/.test(n) && !/(embed|tts|image|audio|live|aqa|computer-use|robotics|native|vision)/i.test(n));
+  const ver = n => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || '0');
+  const top = Math.max(0, ...names.map(ver));
+  const score = n => {
+    let v = ver(n); if(!v && /latest/.test(n)) v = top;          // gemini-flash-latest など
+    let sc = v * 100;
+    if(/flash/.test(n)) sc += 40;
+    if(/lite/.test(n)) sc -= 15;
+    if(/pro/.test(n)) sc -= 10;
+    if(/preview|exp/.test(n)) sc -= 30;
+    return sc;
+  };
+  return [...new Set(names)].sort((a,b) => score(b) - score(a));
+}
+async function ensureModelList(force=false){
+  const c = settings.modelList;
+  const fresh = c && c.key===keyTag() && Date.now() - c.at < 3*864e5;
+  if(fresh && !force) return c.list;
+  const list = await fetchModelList();
+  settings.modelList = {key:keyTag(), at:Date.now(), list};
+  saveSettings();
+  return list;
+}
+async function modelCandidates(){
+  let listed = [];
+  try{ listed = await ensureModelList(); }catch(e){ if(e.status===400 || e.status===401 || e.status===403) throw keyError(e); }
+  const order = settings.model ? [settings.model] : [];
+  if(!settings.model && settings.modelAuto) order.push(settings.modelAuto);
+  return [...new Set([...order, ...listed, ...(listed.length ? [] : MODEL_FALLBACKS)])].slice(0, 6);
+}
+function keyError(e){
+  return new Error('APIキーが使えませんでした。キーが正しいか、Google AI Studioで有効になっているか確認してください（' + e.message + '）');
+}
+// このモデルはだめなので次を試す、というエラーか
+const tryNext = e => e.status===404 || e.status===429 || e.status===503 || e.status===500 ||
+  (e.status===400 && /not found|not supported|unsupported|is not available|deprecated|no longer/i.test(e.message)) ||
+  /RESOURCE_EXHAUSTED|quota/i.test(e.message);
+
+async function callGemini(prompt, {json=true, grounding=false} = {}){
+  const body = { contents:[{role:'user', parts:[{text:prompt}]}] };
+  if(grounding) body.tools = [{google_search:{}}];
+  else if(json) body.generationConfig = {responseMimeType:'application/json'};
+  const candidates = await modelCandidates();
+  let j, lastErr;
+  for(const model of candidates){
+    try{
+      try{ j = await geminiRequest(model, body); }
+      catch(e){
+        // 古いモデルなどでJSON指定が使えないときは、指定なしでもう一度
+        if(e.status===400 && body.generationConfig && /mime|json/i.test(e.message)){
+          j = await geminiRequest(model, {contents: body.contents});
+        } else throw e;
+      }
+      if(!settings.model && settings.modelAuto!==model){ settings.modelAuto = model; saveSettings(); }
+      break;
+    }catch(e){
+      lastErr = e;
+      if(e.status===401 || e.status===403 || (e.status===400 && /api key|API_KEY/i.test(e.message))) throw keyError(e);
+      if(!tryNext(e)) throw e;
+    }
+  }
+  if(!j) throw lastErr || new Error('使えるGeminiのモデルが見つかりませんでした');
+  const out = (j.candidates?.[0]?.content?.parts || []).map(p=>p.text||'').join('');
+  if(!json) return out;
+  const m = out.match(/\{[\s\S]*\}/);
+  return JSON.parse(m ? m[0] : out);
+}
+
+const originOf = i => i.from || settings.home || '';
+const travelKey = i => [originOf(i), i.place, i.date, i.time].join('|');
+function mapsURL(i){
+  const p = new URLSearchParams({api:'1', destination:i.place, travelmode:'transit'});
+  if(originOf(i)) p.set('origin', originOf(i));
+  return 'https://www.google.com/maps/dir/?' + p.toString();
+}
+function leaveTime(i){
+  const t = i.travel;
+  if(!t || !t.minutes || !i.time) return '';
+  const [h,m] = i.time.split(':').map(Number);
+  let v = h*60 + m - t.minutes;
+  v = Math.floor(v/5)*5;                 // 5分単位で早めに丸める
+  if(v < 0) return '';
+  return `${pad(Math.floor(v/60))}:${pad(v%60)}`;
+}
+function travelShort(i){
+  const t = i.travel;
+  if(!t) return '';
+  if(t.status==='loading') return ' · 🚃 調べ中…';
+  if(t.status==='ok' && t.minutes){
+    const lv = leaveTime(i);
+    return ` · 🚃 約${t.minutes}分${lv ? ` · ${lv}発` : ''}`;
+  }
+  return '';
+}
+function travelCardHTML(i){
+  const t = i.travel;
+  const origin = originOf(i);
+  let inner;
+  if(!settings.geminiKey) inner = `<div class="t-note">設定にGemini APIキーを入れると、移動方法を自動で調べます。</div>`;
+  else if(!origin) inner = `<div class="t-note">「出発地」か、設定の「自宅」を入れると移動方法を調べます。</div>`;
+  else if(!t || t.status==='loading') inner = `<div class="t-note">🔎 ${esc(origin)} → ${esc(i.place)} の最寄り駅と経路を調べています…</div>`;
+  else if(t.status==='error') inner = `<div class="t-note">調べられませんでした：${esc(t.error)}</div>`;
+  else if(!t.fromStation || !t.toStation) {
+    inner = `<div class="t-note">⚠ ${esc(t.note || '最寄り駅を特定できませんでした。場所をもう少し詳しく入れてみてください。')}</div>`;
+  } else {
+    const lv = leaveTime(i);
+    const walkOnly = !t.trainMinutes;
+    inner = `
+      ${lv ? `<div class="leave">${lv} ごろ出発</div>` : ''}
+      <div class="leg"><span class="leg-ic">🚶</span><div>${i.from ? esc(i.from) : '🏠 自宅'} → <b>${esc(t.fromStation)}駅</b><div class="t-note">徒歩 約${t.fromWalk}分</div></div></div>
+      ${walkOnly ? '' : `<div class="leg train"><span class="leg-ic">🚉</span><div><b>${esc(t.fromStation)}駅 → ${esc(t.toStation)}駅</b>
+        <div>${esc(t.route)}　約${t.trainMinutes}分</div>
+        ${t.transfers?.length ? `<div class="t-note">${t.transfers.map(esc).join('<br>')}</div>` : ''}
+        ${t.fare ? `<div class="t-note">💴 ${esc(t.fare)}</div>` : ''}</div></div>`}
+      <div class="leg"><span class="leg-ic">🚶</span><div><b>${esc(t.toStation)}駅</b> → ${esc(i.place)}<div class="t-note">徒歩 約${t.toWalk}分</div></div></div>
+      <div class="total">合計 約${t.minutes}分</div>
+      ${t.note ? `<div class="t-note">⚠ ${esc(t.note)}</div>` : ''}
+      <div class="t-note">${t.grounded ? 'Google検索をもとにした' : 'AIの知識による'}目安です。電車の時刻は「駅→駅の時刻」で確認してください。</div>`;
+  }
+  const ok = t?.status==='ok' && t.fromStation && t.toStation;
+  return `<div class="travel">
+    <div class="t-head"><span>🚃 移動方法</span>${ok ? `<span class="t-src">${t.grounded ? '検索' : 'AI推定'}</span>` : ''}</div>
+    ${inner}
+    <div class="actions">
+      ${ok && t.trainMinutes ? `<a class="btn" href="${esc(stationMapsURL(t))}" target="_blank" rel="noopener" style="text-decoration:none">駅→駅の時刻</a>` : ''}
+      <a class="btn ghost" href="${esc(mapsURL(i))}" target="_blank" rel="noopener" style="text-decoration:none">Googleマップ</a>
+      ${settings.geminiKey && origin ? `<button class="btn gray" data-act="retravel">もう一度調べる</button>` : ''}
+    </div>
+  </div>`;
+}
+function stationMapsURL(t){
+  const p = new URLSearchParams({api:'1', origin:t.fromStation+'駅', destination:t.toStation+'駅', travelmode:'transit'});
+  return 'https://www.google.com/maps/dir/?' + p.toString();
+}
+
+function autoTravel(list){
+  if(!settings.geminiKey) return;
+  list.forEach(i => {
+    if(i.type!=='event' || !i.place || !originOf(i)) return;
+    if(i.travel && i.travel.key===travelKey(i) && i.travel.status!=='error') return;
+    fetchTravel(i);
+  });
+}
+
+async function fetchTravel(i, force){
+  if(!settings.geminiKey || !i.place || !originOf(i)) return;
+  const key = travelKey(i);
+  i.travel = {key, status:'loading'};
+  render();
+  const when = i.date ? `${i.date}${i.time ? ' ' + i.time : ''}` : '日時未定';
+  const prompt =
+`日本国内の移動を「最寄り駅」を使って3つに分けて考えてください。
+出発地: ${originOf(i)}
+目的地: ${i.place}
+到着したい日時: ${when}
+
+1. 出発地の最寄り駅と、そこまでの徒歩時間（出発地に「〇〇駅 徒歩N分」とあればそれを使う）
+2. 目的地の最寄り駅と、駅から目的地までの徒歩時間（目的地が駅ならその駅・徒歩0分）
+3. 最寄り駅から最寄り駅までの電車での行き方（路線名、乗り換え駅、乗車時間）
+
+次の形式のJSONだけを返してください。駅名には「駅」をつけないでください。
+{"from_station":"中野","from_walk":10,
+ "to_station":"渋谷","to_walk":7,
+ "route":"JR中央線 → JR山手線",
+ "train_minutes":20,
+ "transfers":["新宿でJR山手線（渋谷方面）に乗り換え"],
+ "fare":"IC 約210円（わからなければ空文字）",
+ "note":"注意点（なければ空文字）"}
+- 2つの最寄り駅が同じ、または歩いた方が早い場合は train_minutes を 0、route を "徒歩" にする
+- 駅が特定できない場合は from_station か to_station を空文字にし、note に理由を書く`;
+  try{
+    let res, grounded = false;
+    if(settings.grounding){
+      try{ res = await callGemini(prompt, {grounding:true}); grounded = true; }
+      catch(e){ res = null; }               // 無料プランなどで使えないときは通常の方法で
+    }
+    if(!res) res = await callGemini(prompt);
+    const num = v => Math.max(0, Math.round(Number(v) || 0));
+    const st = v => String(v||'').trim().replace(/駅$/, '');
+    const tr = {
+      key, status:'ok', grounded,
+      fromStation: st(res.from_station), fromWalk: num(res.from_walk),
+      toStation: st(res.to_station), toWalk: num(res.to_walk),
+      route: String(res.route||''), trainMinutes: num(res.train_minutes),
+      transfers: Array.isArray(res.transfers) ? res.transfers.map(String).slice(0,5) : [],
+      fare: String(res.fare||''), note: String(res.note||''),
+      at: Date.now()
+    };
+    if(tr.fromStation && tr.toStation){
+      tr.minutes = tr.fromWalk + tr.trainMinutes + tr.toWalk;
+      tr.summary = tr.trainMinutes ? `${tr.fromStation}駅 → ${tr.toStation}駅（${tr.route}）` : `${tr.toStation}駅まで徒歩`;
+      // LINE通知用の手順
+      tr.steps = [`徒歩${tr.fromWalk}分で${tr.fromStation}駅へ`];
+      if(tr.trainMinutes) tr.steps.push(`${tr.route} で${tr.toStation}駅まで約${tr.trainMinutes}分`, ...tr.transfers);
+      tr.steps.push(`${tr.toStation}駅から徒歩${tr.toWalk}分`);
+    } else {
+      tr.minutes = 0; tr.steps = [];
+    }
+    i.travel = tr;
+    if(force) toast('移動方法を調べ直しました');
+  }catch(err){
+    i.travel = {key, status:'error', error: err.message};
+  }
+  saveItems(); render();
+}
+
+function renderPreview(){
+  if(!pending.length){ $('previewSlot').innerHTML=''; return; }
+  $('previewSlot').innerHTML = `<div class="card preview">
+    <div style="font-weight:700;font-size:14px">この内容で追加しますか？</div>
+    ${pending.map((p,idx)=>`<div class="p-item">
+      <span class="badge ${p.type==='task'?'tk':'ev'}">${p.type==='task'?'タスク':'予定'}</span>
+      <span class="title">${esc(p.title)}<br><span class="memo-dot">${p.date?md(p.date):'日付なし'} ${esc(p.time)}${p.place?' · 📍'+esc(p.place):''}${p.cost?' · '+yen(p.cost):''}${p.work?' · 💼'+(p.end?'〜'+esc(p.end):'バイト'):''}${p.tentative?' · 仮':''}${p.memo?' · '+esc(p.memo):''}</span></span>
+      <button class="x" data-rm="${idx}" aria-label="除外">×</button>
+    </div>`).join('')}
+    <div class="actions">
+      <button class="btn" id="pAdd">すべて追加</button>
+      <button class="btn gray" id="pCancel">やめる</button>
+    </div>
+    <div class="hint">追加したあと、項目をタップすると直せます。</div>
+  </div>`;
+}
+$('previewSlot').addEventListener('click', e => {
+  const rm = e.target.closest('[data-rm]');
+  if(rm){ pending.splice(Number(rm.dataset.rm),1); renderPreview(); return; }
+  if(e.target.id==='pAdd'){
+    items.push(...pending); const n = pending.length; autoTravel(pending); const added = pending;
+    setTimeout(() => checkShortfall(added), 0);
+    pending = []; $('aiInput').value=''; saveItems(); renderPreview(); closeSheet(); render(); toast(`${n}件追加しました`);
+  }
+  if(e.target.id==='pCancel'){ pending=[]; renderPreview(); }
+});
+
+/* ========= 設定 ========= */
+function fillSettings(){
+  $('sKey').value=settings.geminiKey; renderModelSelect(); $('sSecret').value=settings.syncSecret;
+  $('sHome').value=settings.home; $('sWeather').value=settings.weatherPlace||''; $('sGround').checked=!!settings.grounding;
+  $('sPayDay').innerHTML = '<option value="">未設定</option>' +
+    Array.from({length:31}, (_,k) => `<option value="${k+1}">毎月 ${k+1}日</option>`).join('') + '<option value="end">毎月 末日</option>';
+  $('sCloseDay').innerHTML = Array.from({length:31}, (_,k) => `<option value="${k+1}">${k+1}日</option>`).join('') + '<option value="end">末日</option>';
+  $('sCloseDay').value = settings.closeDay || 'end'; $('sPayMonth').value = settings.payMonth || 'next';
+  $('sWage').value = settings.wage ?? ''; $('sTransport').value = settings.transport ?? ''; $('sNight').checked = !!settings.nightBonus;
+  setPayModeUI(settings.payMode || 'fixed');
+  $('sPayDay').value = settings.payDay || ''; $('sPayAmt').value = settings.payAmt ?? ''; $('sPayShift').checked = settings.payShift !== false;
+  renderThemes();
+}
+function renderModelSelect(){
+  const list = settings.modelList?.list || [];
+  const cur = settings.model || '';
+  const opts = ['<option value="">自動（おすすめ）' + (settings.modelAuto ? '：今は ' + esc(settings.modelAuto) : '') + '</option>']
+    .concat([...new Set([...(cur ? [cur] : []), ...list])].map(n => `<option value="${esc(n)}">${esc(n)}</option>`));
+  $('sModel').innerHTML = opts.join('');
+  $('sModel').value = cur;
+}
+$('sModelReload').addEventListener('click', async () => {
+  const key = $('sKey').value.trim();
+  if(!key){ $('sModelInfo').textContent = '先にGemini APIキーを入れてください'; return; }
+  if(key !== settings.geminiKey){ settings.geminiKey = key; settings.modelAuto = ''; saveSettings(); }
+  $('sModelInfo').textContent = '調べています…';
+  try{
+    const list = await ensureModelList(true);
+    renderModelSelect();
+    $('sModelInfo').textContent = list.length
+      ? `このキーで使えるモデルが ${list.length}個 見つかりました。自動では「${settings.modelAuto || list[0]}」を使い、だめなときは次の候補に切り替えます。`
+      : '使えるモデルが見つかりませんでした。キーを確認してください。';
+  }catch(e){
+    $('sModelInfo').textContent = (e.status===400 || e.status===401 || e.status===403) ? keyError(e).message : e.message;
+  }
+});
+function setPayModeUI(m){
+  $('sPayMode').dataset.mode = m;
+  $('sPayMode').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m===m));
+  $('shiftSettings').classList.toggle('hidden', m!=='shift');
+  $('sPayAmtLabel').textContent = m==='shift' ? '前回分のシフトがないときの金額（任意）' : '支給額（手取り・円）';
+}
+$('sPayMode').addEventListener('click', e => { const b = e.target.closest('button'); if(b) setPayModeUI(b.dataset.m); });
+function openSettings(){
+  view = 'settings'; fillSettings(); render(); window.scrollTo(0,0);
+}
+$('sSave').addEventListener('click', () => {
+  settings.geminiKey = $('sKey').value.trim();
+  const newKey = $('sKey').value.trim();
+  if(newKey !== settings.geminiKey){ settings.modelList = null; settings.modelAuto = ''; }
+  settings.model = $('sModel').value;
+  settings.syncSecret = $('sSecret').value.trim();
+  settings.home = $('sHome').value.trim();
+  settings.weatherPlace = $('sWeather').value.trim();
+  settings.grounding = $('sGround').checked;
+  settings.payDay = $('sPayDay').value;
+  settings.payAmt = parseCost($('sPayAmt').value);
+  settings.payShift = $('sPayShift').checked;
+  settings.payMode = $('sPayMode').dataset.mode || 'fixed';
+  settings.wage = parseCost($('sWage').value);
+  settings.transport = parseCost($('sTransport').value);
+  settings.closeDay = $('sCloseDay').value;
+  settings.payMonth = $('sPayMonth').value;
+  settings.nightBonus = $('sNight').checked;
+  saveSettings(); $('sStatus').textContent = '保存しました'; toast('設定を保存しました');
+  if(settings.syncSecret) pushSync();
+});
+$('sSyncNow').addEventListener('click', async () => {
+  if(!settings.syncSecret){ $('sStatus').textContent='同期パスワードを入れて保存してください'; return; }
+  await pushSync(); $('sStatus').textContent = $('syncStatus').textContent;
+});
+$('sPull').addEventListener('click', async () => {
+  if(!settings.syncSecret){ $('sStatus').textContent='同期パスワードを入れて保存してください'; return; }
+  if(!confirm('サーバーのデータでこの端末のデータを上書きします。よろしいですか？')) return;
+  try{
+    const r = await fetch('/api/sync', {headers:{'x-app-secret':settings.syncSecret}});
+    const j = await r.json();
+    if(!r.ok) throw new Error(j.error || r.status);
+    items = (j.items||[]).map(normItem);
+    localStorage.setItem(DATA_KEY, JSON.stringify(items));
+    render(); $('sStatus').textContent = `${items.length}件読み込みました`;
+  }catch(err){ $('sStatus').textContent = '読み込み失敗：'+err.message; }
+});
+$('sTestLine').addEventListener('click', async () => {
+  if(!settings.syncSecret){ $('sStatus').textContent='同期パスワードを入れて保存してください'; return; }
+  await pushSync();
+  try{
+    const r = await fetch('/api/morning', {headers:{'x-app-secret':settings.syncSecret}});
+    const j = await r.json();
+    if(!r.ok) throw new Error(j.error || r.status);
+    $('sStatus').textContent = 'LINEに送りました';
+  }catch(err){ $('sStatus').textContent = '送信失敗：'+err.message; }
+});
+
+/* ========= サーバー同期（LINE通知用） ========= */
+let syncTimer = null;
+function scheduleSync(){
+  if(!settings.syncSecret) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(pushSync, 1500);
+}
+async function pushSync(){
+  if(!settings.syncSecret) return;
+  try{
+    const r = await fetch('/api/sync', {
+      method:'POST',
+      headers:{'Content-Type':'application/json','x-app-secret':settings.syncSecret},
+      body: JSON.stringify({items, weatherPlace: settings.weatherPlace || settings.home || ''})
+    });
+    const j = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error || ('HTTP '+r.status));
+    const n = new Date();
+    $('syncStatus').textContent = `☁ 同期済み ${pad(n.getHours())}:${pad(n.getMinutes())}`;
+  }catch(err){
+    $('syncStatus').textContent = '☁ 同期できませんでした：' + err.message;
+  }
+}
+
+/* ========= 右上：期限が近いタスクの流れる表示 ========= */
+const TICKER_DAYS = 7;   // 何日先までの期限を流すか
+function renderTicker(){
+  const t = todayStr(), limit = addDays(t, TICKER_DAYS);
+  const tasks = items.filter(i => i.type==='task' && !i.done && i.date && i.date <= limit)
+    .sort((a,b) => a.date.localeCompare(b.date) || byTime(a,b));
+  const tk = $('ticker'), pill = $('todayLabel');
+  if(!tasks.length){
+    tk.classList.add('hidden'); pill.classList.remove('hidden');
+    $('subLabel').textContent = '予定・タスク・お金の記録';
+    return;
+  }
+  tk.classList.remove('hidden'); pill.classList.add('hidden');
+  $('subLabel').textContent = `今日 ${md(t)}`;
+  const when = d => { const n = daysBetween(t, d); return n < 0 ? `期限切れ` : n===0 ? '今日まで' : n===1 ? '明日まで' : `あと${n}日`; };
+  const one = tasks.map(i => {
+    const n = daysBetween(t, i.date);
+    return `<span class="tk-item ${n<0?'late':n<=1?'soon':''}"><b>${when(i.date)}</b>${i.tentative?'（仮）':''}${esc(i.title)}</span>`;
+  }).join('<span class="tk-sep">／</span>');
+  // 同じ内容を2つ並べて、つなぎ目なく流す
+  $('tickerTrack').innerHTML = `<span class="tk-seg">${one}<span class="tk-sep">／</span></span><span class="tk-seg" aria-hidden="true">${one}<span class="tk-sep">／</span></span>`;
+  requestAnimationFrame(() => {
+    const seg = $('tickerTrack').querySelector('.tk-seg');
+    const w = seg ? seg.offsetWidth : 200;
+    $('tickerTrack').style.animationDuration = Math.max(6, w / 40) + 's';   // 1秒に40pxくらい
+  });
+}
+$('ticker').addEventListener('click', () => {
+  view = 'list'; filter = 'task';
+  document.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x.dataset.f==='task'));
+  render(); window.scrollTo(0,0);
+});
+
+/* ========= 追加シート ========= */
+function openSheet(){
+  $('addSheet').classList.remove('hidden');
+  document.body.style.overflow='hidden';
+  setTimeout(()=>$('aiInput').focus(), 50);
+}
+function closeSheet(){
+  $('addSheet').classList.add('hidden');
+  document.body.style.overflow='';
+  $('manualSlot').innerHTML=''; $('aiStatus').textContent='';
+}
+$('fab').addEventListener('click', openSheet);
+$('toast').addEventListener('click', () => $('toast').classList.remove('show'));
+$('sheetClose').addEventListener('click', closeSheet);
+$('addSheet').addEventListener('click', e => { if(e.target.id==='addSheet') closeSheet(); });
+
+/* ========= テーマ ========= */
+const THEMES = {
+  coral:  {name:'コーラル',     bg:'#1c1b19', accent:'#e2735c', task:'#8fb0e8'},
+  navy:   {name:'ネイビー',     bg:'#121826', accent:'#5b9cf2', task:'#f0b45a'},
+  forest: {name:'フォレスト',   bg:'#141a17', accent:'#5cc08f', task:'#e3c15f'},
+  wine:   {name:'ワイン',       bg:'#1d1216', accent:'#e0607e', task:'#a99be8'},
+  light:  {name:'ライト',       bg:'#f6f4ef', accent:'#2f6f5e', task:'#b5652b'},
+  sakura: {name:'さくら',       bg:'#fbf3f4', accent:'#d0577a', task:'#4c86c6'},
+};
+const hex2rgb = h => { h=h.replace('#',''); if(h.length===3) h=h.split('').map(c=>c+c).join(''); const n=parseInt(h,16); return [n>>16&255, n>>8&255, n&255]; };
+const rgb2hex = a => '#' + a.map(v => Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join('');
+const mix = (a, b, t) => rgb2hex(hex2rgb(a).map((v,k) => v + (hex2rgb(b)[k]-v)*t));
+const lum = h => { const [r,g,b] = hex2rgb(h).map(v => { v/=255; return v<=.03928 ? v/12.92 : ((v+.055)/1.055)**2.4; }); return .2126*r+.7152*g+.0722*b; };
+const rgba = (h, a) => `rgba(${hex2rgb(h).join(',')},${a})`;
+
+function currentColors(){
+  const base = THEMES[settings.theme] || null;
+  if(base) return {bg:base.bg, accent:base.accent, task:base.task};
+  return {bg:settings.cBg || '#1c1b19', accent:settings.cAccent || '#e2735c', task:settings.cTask || '#8fb0e8'};
+}
+function applyTheme(){
+  const {bg, accent, task} = currentColors();
+  const dark = lum(bg) < .2;
+  const fg = dark ? '#ffffff' : '#000000';
+  const v = {
+    '--bg': bg,
+    '--card':  dark ? mix(bg, fg, .05) : mix(bg, '#ffffff', .75),
+    '--card2': dark ? mix(bg, fg, .09) : mix(bg, '#000000', .03),
+    '--field': dark ? mix(bg, fg, .02) : '#ffffff',
+    '--line':  dark ? mix(bg, fg, .16) : mix(bg, '#000000', .12),
+    '--ink':   dark ? '#ece6dc' : '#22201c',
+    '--sub':   dark ? mix(bg, fg, .55) : mix(bg, '#000000', .55),
+    '--accent': accent,
+    '--accent-ink': lum(accent) > .35 ? '#1c1b19' : (dark ? bg : '#ffffff'),
+    '--accent-soft': rgba(accent, dark ? .16 : .12),
+    '--ev': accent, '--ev-soft': rgba(accent, dark ? .16 : .12),
+    '--tk': task,   '--tk-soft': rgba(task, dark ? .16 : .12),
+    '--info-bg':   dark ? mix(bg, task, .12) : mix('#ffffff', task, .08),
+    '--info-line': dark ? mix(bg, task, .28) : mix('#ffffff', task, .3),
+    '--info-ink':  dark ? mix(task, '#ffffff', .3) : mix(task, '#000000', .35),
+    '--danger': dark ? '#e0645a' : '#b8423a',
+    '--good': dark ? '#6cc995' : '#2e7d52',
+    '--sun': dark ? '#e8806c' : '#c0453b', '--sat': dark ? '#8fb0e8' : '#3a63a8',
+    '--mark': dark ? 'rgba(240,200,90,.35)' : '#ffe9a8',
+  };
+  // メインの色が背景に近すぎるとボタンの文字が読めないので、白か黒に寄せる
+  if(Math.abs(lum(accent) - lum(bg)) < .08) v['--accent-ink'] = dark ? '#ffffff' : '#000000';
+  const root = document.documentElement.style;
+  Object.entries(v).forEach(([k,val]) => root.setProperty(k, val));
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', bg);
+  document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').setAttribute('content', dark ? 'black' : 'default');
+}
+function renderThemes(){
+  const cur = settings.theme;
+  $('themeList').innerHTML = Object.entries(THEMES).map(([k,t]) => `
+    <button class="theme-sw ${cur===k?'on':''}" data-theme="${k}">
+      <div class="sw" style="background:${t.bg};border:1px solid ${mix(t.bg, lum(t.bg)<.2?'#ffffff':'#000000', .15)}"><i style="background:${t.accent}"></i><i style="background:${t.task}"></i></div>${t.name}
+    </button>`).join('') + `
+    <button class="theme-sw ${!THEMES[cur]?'on':''}" data-theme="custom">
+      <div class="sw" style="background:${settings.cBg||'#444'}"><i style="background:${settings.cAccent||'#e2735c'}"></i><i style="background:${settings.cTask||'#8fb0e8'}"></i></div>カスタム
+    </button>`;
+  const c = currentColors();
+  $('cBg').value = c.bg; $('cAccent').value = c.accent; $('cTask').value = c.task;
+}
+$('themeList').addEventListener('click', e => {
+  const b = e.target.closest('[data-theme]'); if(!b) return;
+  if(b.dataset.theme==='custom'){
+    const c = currentColors();
+    settings.cBg = settings.cBg || c.bg; settings.cAccent = settings.cAccent || c.accent; settings.cTask = settings.cTask || c.task;
+    settings.theme = 'custom';
+  } else settings.theme = b.dataset.theme;
+  saveSettings(); applyTheme(); renderThemes();
+});
+['cBg','cAccent','cTask'].forEach(id => $(id).addEventListener('input', () => {
+  const c = currentColors();
+  settings.cBg = c.bg; settings.cAccent = c.accent; settings.cTask = c.task;   // 今の色を引き継いでカスタムへ
+  settings[id] = $(id).value;
+  settings.theme = 'custom';
+  saveSettings(); applyTheme(); renderThemes();
+}));
+if(!settings.theme) settings.theme = 'coral';
+applyTheme();
+
+/* ========= 初回起動 ========= */
+function finishWelcome(home){
+  settings.home = home;
+  settings.homeAsked = true;
+  saveSettings();
+  $('welcome').classList.add('hidden');
+  if(home){
+    toast('自宅を登録しました');
+    autoTravel(items);   // すでに場所つきの予定があれば調べる
+    render();
+  }
+}
+$('wSave').addEventListener('click', () => {
+  const v = $('wHome').value.trim();
+  if(!v){ toast('場所を入れるか「あとで」を押してください'); return; }
+  finishWelcome(v);
+});
+$('wSkip').addEventListener('click', () => finishWelcome(''));
+$('wHome').addEventListener('keydown', e => { if(e.key==='Enter') $('wSave').click(); });
+if(!settings.home && !settings.homeAsked) $('welcome').classList.remove('hidden');
+
+if(view==='cal') selDate = todayStr();
+render();
+// 日付が変わったら表示を更新
+document.addEventListener('visibilitychange', () => { if(!document.hidden) render(); });
+</script>
+</body>
+</html>
