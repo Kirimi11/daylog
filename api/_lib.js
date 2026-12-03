@@ -168,38 +168,90 @@ export async function geocode(q) {
   return null;
 }
 
+// 今日の天気予報（Open-Meteo）。取れなかったら null
+async function forecast(place) {
+  const g = await geocode(place);
+  if (!g) return null;
+  const p = new URLSearchParams({
+    latitude: g.lat, longitude: g.lon, timezone: 'Asia/Tokyo', forecast_days: '1',
+    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
+    hourly: 'temperature_2m,precipitation_probability,weather_code',
+  });
+  const r = await fetch('https://api.open-meteo.com/v1/forecast?' + p);
+  if (!r.ok) return null;
+  const w = await r.json();
+  const hours = w.hourly.time.map((t, k) => ({
+    h: Number(t.slice(11, 13)),
+    temp: w.hourly.temperature_2m[k],
+    rain: w.hourly.precipitation_probability?.[k] ?? 0,
+    code: w.hourly.weather_code[k],
+  }));
+  return { name: g.name, daily: w.daily, hours };
+}
+
+const isSnow = c => [71, 73, 75, 77, 85, 86].includes(c);
+const isThunder = c => [95, 96, 99].includes(c);
+
+// 出かけるときのひとこと（傘・服装など）。from〜to時の予報から決める。必ず1行以上返す
+export function adviceLines(f, from = 6, to = 22) {
+  const hs = f.hours.filter(x => x.h >= from && x.h <= to);
+  if (!hs.length) return [];
+  const maxRain = Math.max(...hs.map(x => x.rain));
+  const temps = hs.map(x => x.temp);
+  const max = Math.round(Math.max(...temps)), min = Math.round(Math.min(...temps));
+  const wet = hs.find(x => x.rain >= 50);
+  const out = [];
+  if (hs.some(x => isSnow(x.code))) out.push('☃ 雪の予報です。傘と滑りにくい靴で、時間に余裕をもって出かけると安心です');
+  else if (wet) out.push(`☂ 傘を持っていくと安心です（${wet.h}時ごろから降水確率${Math.round(maxRain)}%）`);
+  else if (maxRain >= 30) out.push(`☂ 折りたたみ傘をかばんに入れておくと安心です（降水確率 最大${Math.round(maxRain)}%）`);
+  else out.push('☀ 傘はいらなさそうです');
+  if (hs.some(x => isThunder(x.code))) out.push('⚡ 雷雨の予報があります。急な強い雨に気をつけてください');
+  if (max >= 30) out.push('🥵 暑くなります。飲み物を持って、こまめに水分をとりましょう');
+  else if (max >= 25) out.push('汗ばむ陽気です。薄着で大丈夫そうです');
+  else if (max <= 8) out.push('🧣 寒い一日です。コートや手袋であたたかくして出かけましょう');
+  else if (max <= 14) out.push('肌寒いので、上着があると安心です');
+  if (max - min >= 10) out.push('朝晩と日中の気温差が大きいので、脱ぎ着しやすい服がおすすめです');
+  return out;
+}
+
 // 今日の天気の文章。取れなかったら空文字（朝のまとめは天気なしで送る）
 export async function weatherText(place) {
   try {
-    const g = await geocode(place);
-    if (!g) return '';
-    const p = new URLSearchParams({
-      latitude: g.lat, longitude: g.lon, timezone: 'Asia/Tokyo', forecast_days: '1',
-      daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
-      hourly: 'temperature_2m,precipitation_probability,weather_code',
-    });
-    const r = await fetch('https://api.open-meteo.com/v1/forecast?' + p);
-    if (!r.ok) return '';
-    const w = await r.json();
-    const d = w.daily;
+    const f = await forecast(place);
+    if (!f) return '';
+    const d = f.daily;
     const label = wmo(d.weather_code[0])[1];
     const max = Math.round(d.temperature_2m_max[0]), min = Math.round(d.temperature_2m_min[0]);
     const rain = d.precipitation_probability_max?.[0] ?? null;
     const slots = [9, 12, 15, 18, 21].map(h => {
-      const k = w.hourly.time.findIndex(t => Number(t.slice(11, 13)) === h);
-      if (k < 0) return '';
-      return `${h}時 ${wmo(w.hourly.weather_code[k])[0]} ${Math.round(w.hourly.temperature_2m[k])}℃`;
+      const x = f.hours.find(x => x.h === h);
+      return x ? `${h}時 ${wmo(x.code)[0]} ${Math.round(x.temp)}℃` : '';
     }).filter(Boolean).join('\n');
-    const lines = [
-      `【天気】${g.name}`,
+    return [
+      `【天気】${f.name}`,
       `${label}　最高${max}℃／最低${min}℃${rain !== null ? `　降水確率${rain}%` : ''}`,
       slots,
-    ];
-    if (rain !== null && rain >= 50) lines.push('傘を持っていきましょう');
-    else if (rain !== null && rain >= 30) lines.push('折りたたみ傘があると安心です');
-    if (max - min >= 10) lines.push('朝晩と日中の気温差が大きいので、脱ぎ着しやすい服がおすすめです');
-    else if (max <= 8) lines.push('寒い一日です。あたたかくして出かけましょう');
-    return lines.filter(Boolean).join('\n');
+      '',
+      ...adviceLines(f),
+    ].join('\n').trim();
+  } catch (e) {
+    return '';
+  }
+}
+
+// 出発前のお知らせ用：いまから予定が終わるころまでの天気とひとこと。取れなかったら空文字
+export async function weatherAdviceText(place, fromHour, toHour) {
+  try {
+    const f = await forecast(place);
+    if (!f) return '';
+    const hs = f.hours.filter(x => x.h >= fromHour && x.h <= toHour);
+    if (!hs.length) return '';
+    const t = hs.map(x => x.temp);
+    const codes = [...new Set(hs.map(x => wmo(x.code)[0]).filter(Boolean))].join('→');
+    return [
+      `【天気】${f.name}　${codes}　${Math.round(Math.min(...t))}〜${Math.round(Math.max(...t))}℃`,
+      ...adviceLines(f, fromHour, toHour),
+    ].join('\n');
   } catch (e) {
     return '';
   }

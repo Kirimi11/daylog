@@ -1,6 +1,6 @@
 // その日の最初の予定について、家を出る時刻の1時間半前にLINEを送る（移動時間が不明なら予定の開始時刻の2時間前）
 // cron-job.org などから5分おきに呼び出す：https://<あなたのURL>/api/remind?key=<CRON_SECRET>
-import { loadData, linePush, markOnce, unmark, jstDate, safeEqual, json, leaveTime } from './_lib.js';
+import { loadData, linePush, markOnce, unmark, jstDate, safeEqual, json, leaveTime, weatherAdviceText } from './_lib.js';
 
 const BEFORE_MIN = 90;          // 家を出る時刻の何分前に送るか
 const BEFORE_MIN_NO_TRAVEL = 120; // 移動時間がわからないときは、予定の開始時刻の何分前に送るか
@@ -16,7 +16,7 @@ export async function GET(request) {
 
   try {
     const today = jstDate();
-    const { items = [] } = await loadData();
+    const { items = [], weatherPlace = '' } = await loadData();
     // 時刻つきの予定のうち、今日いちばん早いもの
     const first = items
       .filter(i => i.type === 'event' && !i.tentative && i.date === today && /^\d{2}:\d{2}$/.test(i.time || ''))  // 仮の予定は除く
@@ -44,6 +44,10 @@ export async function GET(request) {
     const mapURL = first.place
       ? 'https://www.google.com/maps/dir/?' + new URLSearchParams({ api: '1', destination: first.place, travelmode: 'transit' })
       : '';
+    // 出発から予定のあと3時間までの天気（場所は予定の場所、なければ設定の天気の地域）
+    const fromH = Math.floor(nowMin / 60), toH = Math.min(23, h + 3 + (lv ? Math.ceil((tr?.minutes || 0) / 60) : 0));
+    const weather = await weatherAdviceText(first.place || weatherPlace || process.env.WEATHER_PLACE || '', fromH, toH)
+      || (weatherPlace && first.place ? await weatherAdviceText(weatherPlace, fromH, toH) : '');
     const text = [
       lv ? `家を出る時刻（${lv}ごろ）まで あと${leftText}です` : `今日最初の予定まで あと${leftText}です`,
       '',
@@ -54,6 +58,7 @@ export async function GET(request) {
       first.memo ? `メモ：${first.memo}` : '',
       mapURL ? `経路：${mapURL}` : '',
       others ? `\n今日はほかに${others}件の予定があります` : '',
+      weather ? `\n${weather}` : '',
     ].filter(Boolean).join('\n');
 
     try {
