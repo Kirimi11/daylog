@@ -216,6 +216,18 @@
   .hist-chip b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .hist-chip span{display:block;font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .hist-chip.on{border-color:var(--accent)}
+  .quick{border:1.5px dashed var(--accent);border-radius:12px;padding:10px 12px 8px;margin-top:12px;background:var(--card)}
+  .quick label{margin-top:0}
+  .quick-sum{font-size:13px;color:var(--sub);margin-top:6px;min-height:18px}
+  .quick-sum b{color:var(--accent)}
+  .tseg{margin-top:6px}
+  .qchips{display:flex;gap:6px;overflow-x:auto;padding:6px 0 2px;-webkit-overflow-scrolling:touch}
+  .qchip{flex:none;background:var(--card);border:1.5px solid var(--line);border-radius:999px;padding:5px 12px;font-size:13px;font-weight:700;color:var(--sub);white-space:nowrap}
+  .qchip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+  details.more{margin-top:14px}
+  details.more summary{font-size:14px;font-weight:700;color:var(--sub);cursor:pointer;padding:6px 0}
+  .p-item .title{cursor:pointer}
+  .p-item .edit-hint{font-size:12px;color:var(--accent);margin-left:4px}
   /* これからの見通し */
   .outlook{padding:14px}
   .outlook.over{border-color:var(--danger)}
@@ -456,6 +468,7 @@
   </div>
 </div>
 <div class="toast" id="toast"></div>
+<datalist id="dlTitles"></datalist><datalist id="dlPlaces"></datalist>
 
 <script>
 /* ========= 保存 ========= */
@@ -1070,47 +1083,224 @@ function itemHTML(i, terms){
 }
 
 function editorHTML(i, mode){
+  refreshDatalists();
+  const kind = i.work ? 'work' : i.type;
+  const moreOpen = !!(i.from || i.cost || i.memo);
+  const okLabel = mode==='new' ? '追加' : mode==='pend' ? 'OK' : '保存';
+  const okAct = mode==='new' ? 'create' : mode==='pend' ? 'pendSave' : 'save';
   return `<div class="detail" data-editor="${mode}" data-id="${i.id||''}">
-    <label>種類</label>
-    <div class="row">
-      <select data-f="type">
-        <option value="event" ${i.type==='event' && !i.work?'selected':''}>予定</option>
-        <option value="work" ${i.work?'selected':''}>バイト</option>
-        <option value="task" ${i.type==='task'?'selected':''}>タスク</option>
-      </select>
+    ${mode!=='edit' ? `<div class="quick">
+      <label>ひとことで入力（入れると下の欄が埋まります）</label>
+      <input data-quick placeholder="例：明日15時 渋谷で歯医者 3000円" autocomplete="off" enterkeyhint="done">
+      <div class="quick-sum" data-qsum></div>
+    </div>` : ''}
+    <input type="hidden" data-f="type" value="${kind}">
+    <div class="seg tseg" data-tseg>
+      <button type="button" data-qa="type" data-v="event" class="${kind==='event'?'on':''}">予定</button>
+      <button type="button" data-qa="type" data-v="work" class="${kind==='work'?'on':''}">バイト</button>
+      <button type="button" data-qa="type" data-v="task" class="${kind==='task'?'on':''}">タスク</button>
     </div>
-    <div class="hist" data-hist>${histHTML(i.work ? 'work' : i.type, i.id)}</div>
-    <label class="check-line"><input type="checkbox" data-f="tentative" ${i.tentative?'checked':''}>仮の予定（入るかもしれない）</label>
+    <div class="hist" data-hist>${histHTML(kind, i.id)}</div>
     <label>タイトル</label>
-    <input data-f="title" value="${esc(i.title)}">
-    <div class="row">
-      <div><label>日付（タスクは期限）</label><input type="date" data-f="date" value="${esc(i.date)}"></div>
-      <div><label>時刻</label><input type="time" data-f="time" value="${esc(i.time)}"></div>
-    </div>
-    <div class="work-fields ${i.work?'':'hidden'}">
+    <input data-f="title" value="${esc(i.title)}" list="dlTitles" autocomplete="off" enterkeyhint="done">
+    <label data-datelabel>${kind==='task' ? '期限' : '日付'}</label>
+    <input type="date" data-f="date" value="${esc(i.date)}">
+    <div class="qchips" data-dchips>${dateChipsHTML(i.date)}</div>
+    <label>時刻</label>
+    <input type="time" data-f="time" value="${esc(i.time)}" step="300">
+    <div class="qchips" data-tchips>${timeChipsHTML(i.time, kind)}</div>
+    <div class="work-fields ${kind==='work'?'':'hidden'}">
+      <label>終了時刻</label>
+      <input type="time" data-f="end" value="${esc(i.end||'')}" step="300">
+      <div class="qchips">${[3,4,5,6,8].map(h => `<button type="button" class="qchip" data-qa="endPlus" data-h="${h}">＋${h}時間</button>`).join('')}</div>
       <div class="row">
-        <div><label>終了時刻</label><input type="time" data-f="end" value="${esc(i.end||'')}"></div>
         <div><label>休憩（分）</label><input data-f="breakMin" inputmode="numeric" value="${i.breakMin||''}" placeholder="例：60"></div>
+        <div><label>時給（空なら設定 ${settings.wage ? yen(settings.wage) : '未設定'}）</label><input data-f="wage" inputmode="numeric" value="${i.wage ?? ''}" placeholder="別のバイトなら"></div>
       </div>
-      <label>時給（空なら設定の時給 ${settings.wage ? yen(settings.wage) : '未設定'}）</label>
-      <input data-f="wage" inputmode="numeric" value="${i.wage ?? ''}" placeholder="別のバイトなら入力">
       ${i.work && i.time && i.end ? `<div class="earn-box">この日の給与 <b>${yen(shiftPay(i).pay)}</b><span>${shiftPay(i).detail}</span></div>` : ''}
     </div>
-    <label>場所（予定のみ。入れると移動方法を自動で調べます）</label>
-    <input data-f="place" value="${esc(i.place||'')}" placeholder="例：渋谷駅、〇〇歯科 新宿">
-    <label>出発地（空なら自宅から）</label>
-    <input data-f="from" value="${esc(i.from||'')}" placeholder="${esc(settings.home ? '自宅：' + settings.home : '例：自宅の最寄り駅')}">
-    <label>費用（円）</label>
-    <input data-f="cost" inputmode="numeric" value="${i.cost ?? ''}" placeholder="例：1800（なければ空のまま）">
-    <label>メモ</label>
-    <textarea data-f="memo">${esc(i.memo)}</textarea>
+    <div class="place-fields ${kind==='task'?'hidden':''}">
+      <label>場所（入れると移動方法を自動で調べます）</label>
+      <input data-f="place" value="${esc(i.place||'')}" list="dlPlaces" autocomplete="off" placeholder="例：渋谷駅、〇〇歯科 新宿">
+    </div>
+    <label class="check-line"><input type="checkbox" data-f="tentative" ${i.tentative?'checked':''}>仮の予定（入るかもしれない）</label>
+    <details class="more" ${moreOpen?'open':''}>
+      <summary>もっと詳しく（出発地・費用・メモ）</summary>
+      <div class="place-fields ${kind==='task'?'hidden':''}">
+        <label>出発地（空なら自宅から）</label>
+        <input data-f="from" value="${esc(i.from||'')}" list="dlPlaces" autocomplete="off" placeholder="${esc(settings.home ? '自宅：' + settings.home : '例：自宅の最寄り駅')}">
+      </div>
+      <label>費用（円）</label>
+      <input data-f="cost" inputmode="numeric" value="${i.cost ?? ''}" placeholder="例：1800（なければ空のまま）">
+      <label>メモ</label>
+      <textarea data-f="memo">${esc(i.memo)}</textarea>
+    </details>
     ${mode==='edit' && i.type==='event' && i.place ? travelCardHTML(i) : ''}
     <div class="actions">
-      <button class="btn" data-act="${mode==='new'?'create':'save'}">${mode==='new'?'追加':'保存'}</button>
+      <button class="btn" data-act="${okAct}">${okLabel}</button>
       ${mode==='edit' && i.tentative ? `<button class="btn ghost" data-act="confirm">確定にする</button>` : ''}
-      ${mode==='edit' ? `<button class="btn danger" data-act="delete">削除</button>` : `<button class="btn gray" data-act="cancelNew">やめる</button>`}
+      ${mode==='edit' ? `<button class="btn danger" data-act="delete">削除</button>`
+        : mode==='pend' ? `<button class="btn gray" data-act="pendBack">戻る</button>`
+        : `<button class="btn gray" data-act="cancelNew">やめる</button>`}
     </div>
   </div>`;
+}
+
+/* ========= 入力を楽にする部品 ========= */
+// 今日・明日…のボタン
+function dateChipsHTML(cur){
+  const t = todayStr(), list = [[t,'今日'],[addDays(t,1),'明日'],[addDays(t,2),'あさって']];
+  const dow = new Date().getDay();
+  [6,0].forEach(w => { const n = (w - dow + 7) % 7 || 7; const d = addDays(t, n); if(n > 2) list.push([d, `${WD[w]} ${md(d).replace(/\(.\)/,'')}`]); });
+  list.push([addDays(cur || t, 7), '1週間後']);
+  return list.map(([d,l]) => `<button type="button" class="qchip ${d===cur?'on':''}" data-qa="date" data-v="${d}">${l}</button>`).join('');
+}
+// よく使う時刻（履歴の多い順）＋決まった時刻
+function timeChipsHTML(cur, kind){
+  const cnt = {};
+  items.filter(x => x.time && (kind==='work' ? x.work : !x.work)).forEach(x => cnt[x.time] = (cnt[x.time]||0) + 1);
+  const fav = Object.keys(cnt).sort((a,b) => cnt[b]-cnt[a]).slice(0,3);
+  const base = kind==='task' ? ['09:00','12:00','18:00','21:00','23:59'] : ['09:00','10:00','12:00','13:00','15:00','18:00','19:00'];
+  const list = [...new Set([...fav, ...base])].sort();
+  return `<button type="button" class="qchip ${!cur?'on':''}" data-qa="time" data-v="">${kind==='task'?'なし':'終日'}</button>`
+    + list.map(t => `<button type="button" class="qchip ${t===cur?'on':''}" data-qa="time" data-v="${t}">${t.replace(/^0/,'')}</button>`).join('');
+}
+// タイトル・場所の候補（これまでの入力から）
+function refreshDatalists(){
+  const uniq = arr => [...new Set(arr.map(x => String(x||'').trim()).filter(Boolean))];
+  const recent = [...items].sort((a,b) => (b.createdAt||0) - (a.createdAt||0));
+  const opt = v => `<option value="${esc(v)}">`;
+  const dt = document.getElementById('dlTitles'), dp = document.getElementById('dlPlaces');
+  if(dt) dt.innerHTML = uniq(recent.map(x => x.title)).slice(0,40).map(opt).join('');
+  if(dp) dp.innerHTML = uniq([settings.home, ...recent.flatMap(x => [x.place, x.from])]).slice(0,40).map(opt).join('');
+}
+function setEdType(ed, v){
+  ed.querySelector('[data-f="type"]').value = v;
+  ed.querySelectorAll('[data-qa="type"]').forEach(b => b.classList.toggle('on', b.dataset.v===v));
+  ed.querySelector('.work-fields').classList.toggle('hidden', v!=='work');
+  ed.querySelectorAll('.place-fields').forEach(x => x.classList.toggle('hidden', v==='task'));
+  ed.querySelector('[data-datelabel]').textContent = v==='task' ? '期限' : '日付';
+  ed.querySelector('[data-hist]').innerHTML = histHTML(v, ed.dataset.id);
+  ed.querySelector('[data-tchips]').innerHTML = timeChipsHTML(ed.querySelector('[data-f="time"]').value, v);
+}
+function setEdField(ed, k, v){
+  const f = ed.querySelector(`[data-f="${k}"]`); if(!f) return;
+  if(f.type==='checkbox') f.checked = !!v; else f.value = v ?? '';
+  if(k==='date') ed.querySelector('[data-dchips]').innerHTML = dateChipsHTML(f.value);
+  if(k==='time') ed.querySelectorAll('[data-tchips] .qchip').forEach(b => b.classList.toggle('on', b.dataset.v===f.value));
+  if((k==='cost' || k==='memo' || k==='from') && v) ed.querySelector('details.more').open = true;
+}
+const plusMin = (t, m) => { const [h,mi] = t.split(':').map(Number); const x = (h*60 + mi + m + 1440) % 1440; return pad(Math.floor(x/60)) + ':' + pad(x%60); };
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-qa]'); if(!b) return;
+  const ed = b.closest('[data-editor]'); if(!ed) return;
+  e.stopPropagation();
+  const qa = b.dataset.qa;
+  if(qa==='type') setEdType(ed, b.dataset.v);
+  if(qa==='date') setEdField(ed, 'date', b.dataset.v);
+  if(qa==='time') setEdField(ed, 'time', b.dataset.v);
+  if(qa==='endPlus'){
+    const t = ed.querySelector('[data-f="time"]').value;
+    if(!t){ toast('先に開始時刻を入れてください'); return; }
+    setEdField(ed, 'end', plusMin(t, Number(b.dataset.h) * 60));
+  }
+});
+document.addEventListener('change', e => {
+  const ed = e.target.closest('[data-editor]'); if(!ed) return;
+  if(e.target.matches('[data-f="date"]')) ed.querySelector('[data-dchips]').innerHTML = dateChipsHTML(e.target.value);
+  if(e.target.matches('[data-f="time"]')) ed.querySelectorAll('[data-tchips] .qchip').forEach(b => b.classList.toggle('on', b.dataset.v===e.target.value));
+});
+// タイトルやひとこと欄で Enter を押したら追加／保存
+document.addEventListener('keydown', e => {
+  if(e.key!=='Enter' || e.isComposing || e.keyCode===229) return;
+  if(!e.target.matches('[data-editor] [data-quick], [data-editor] input[data-f="title"], [data-editor] input[data-f="place"]')) return;
+  e.preventDefault();
+  const ok = e.target.closest('[data-editor]').querySelector('.actions .btn');
+  if(ok) ok.click();
+});
+// ひとこと入力：打つそばから下の欄を埋める
+document.addEventListener('input', e => {
+  if(!e.target.matches('[data-quick]')) return;
+  const ed = e.target.closest('[data-editor]');
+  const q = parseQuick(e.target.value);
+  const sum = ed.querySelector('[data-qsum]');
+  if(!e.target.value.trim()){ sum.textContent = ''; return; }
+  const kind = q.type || ed.querySelector('[data-f="type"]').value;
+  if(q.type && q.type!==ed.querySelector('[data-f="type"]').value) setEdType(ed, q.type);
+  setEdField(ed, 'title', q.title);
+  ['date','time','end','place','cost'].forEach(k => { if(q[k] !== undefined) setEdField(ed, k, q[k]); });
+  setEdField(ed, 'tentative', q.tentative);
+  const bits = [q.date ? md(q.date) : '', q.time ? q.time + (q.end ? '〜' + q.end : '') : '', q.place ? '📍' + q.place : '', q.cost ? yen(q.cost) : '', q.tentative ? '仮' : ''].filter(Boolean);
+  sum.innerHTML = `<b>${kind==='task'?'タスク':kind==='work'?'バイト':'予定'}</b> ${esc(q.title || '(タイトル)')}${bits.length ? ' · ' + esc(bits.join(' · ')) : ''}`;
+});
+
+// 「明日15時 渋谷で歯医者 3000円」などを読み取る（AIを使わない簡単な読み取り）
+function parseQuick(raw){
+  let t = ' ' + String(raw||'').normalize('NFKC').replace(/[　、,]/g,' ') + ' ';
+  const out = {};
+  const today = todayStr(), now = new Date();
+  const cut = re => { const m = t.match(re); if(m) t = t.replace(m[0], ' '); return m; };
+  const wdIdx = c => WD.indexOf(c);
+  let m;
+  // 日付
+  if((m = cut(/(今日|きょう|本日)/))) out.date = today;
+  else if((m = cut(/(明後日|あさって)/))) out.date = addDays(today, 2);
+  else if((m = cut(/(明日|あした|あす)/))) out.date = addDays(today, 1);
+  else if((m = cut(/(\d+)日後/))) out.date = addDays(today, Number(m[1]));
+  else if((m = cut(/(来週|再来週|今週)の?([日月火水木金土])曜?日?/))){
+    const sun = addDays(today, -now.getDay());
+    const wk = m[1]==='今週' ? 0 : m[1]==='来週' ? 7 : 14;
+    out.date = addDays(sun, wk + wdIdx(m[2]));
+  }
+  else if((m = cut(/(\d{4})[\/\-年](\d{1,2})[\/\-月](\d{1,2})日?/))) out.date = `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
+  else if((m = cut(/(\d{1,2})[\/月](\d{1,2})日?(\([日月火水木金土]\))?/))){
+    let y = now.getFullYear(); const d = `${y}-${pad(m[1])}-${pad(m[2])}`;
+    out.date = d < today ? `${y+1}-${pad(m[1])}-${pad(m[2])}` : d;
+  }
+  else if((m = cut(/(?:^|\s)([日月火水木金土])曜日?/))){
+    const n = (wdIdx(m[1]) - now.getDay() + 7) % 7;
+    out.date = addDays(today, n);
+  }
+  else if((m = cut(/(?:^|\s)(\d{1,2})日(?![間後])/))){
+    let y = now.getFullYear(), mo = now.getMonth() + 1;
+    let d = `${y}-${pad(mo)}-${pad(m[1])}`;
+    if(d < today){ mo++; if(mo > 12){ mo = 1; y++; } d = `${y}-${pad(mo)}-${pad(m[1])}`; }
+    out.date = d;
+  }
+  // 時刻（「10-18時」「10:00〜18:30」「午後3時半」）
+  const T = '(午前|午後|朝|夜)?(\\d{1,2})(?:[:時](\\d{2}|半)?分?)';
+  const toT = (ap, h, mi) => { h = Number(h); if((ap==='午後' || ap==='夜') && h < 12) h += 12; if(ap==='午前' && h===12) h = 0;
+    const x = mi==='半' ? 30 : Number(mi || 0); return h <= 24 && x < 60 ? pad(h % 24) + ':' + pad(x) : ''; };
+  if((m = cut(new RegExp(`${T.replace(/\(\?:\[:時\]/,'(?:[:時]?')}\\s*[-~〜ー]\\s*${T}`)))
+    || (m = cut(new RegExp(`${T}\\s*(?:から|より)\\s*${T}(?:まで)?`)))){
+    out.time = toT(m[1], m[2], m[3]); out.end = toT(m[4] || (m[1]==='午後' ? '午後' : ''), m[5], m[6]);
+    if(out.end && out.time && out.end < out.time && Number(m[5]) < 12) out.end = toT('午後', m[5], m[6]);
+  } else if((m = cut(new RegExp(T)))){
+    out.time = toT(m[1], m[2], m[3]);
+    if(!m[1] && Number(m[2]) >= 1 && Number(m[2]) <= 6 && !m[0].includes(':')) out.time = toT('午後', m[2], m[3]); // 「3時」は15時とみなす
+  }
+  // 金額
+  if((m = cut(/(?:¥|￥)\s*([\d,]+)|([\d,.]+)\s*(万|千)?円/))){
+    const n = Number((m[1] || m[2]).replace(/,/g,''));
+    out.cost = Math.round(n * (m[3]==='万' ? 10000 : m[3]==='千' ? 1000 : 1));
+  }
+  // 仮・種類
+  if(/(かも|仮|未定|たぶん|多分)/.test(t)){ out.tentative = true; t = t.replace(/(かもしれない|かも|\(仮\)|仮で|仮|未定|たぶん|多分)/g,' '); }
+  if(/(バイト|シフト|出勤)/.test(t)) out.type = 'work';
+  else if(/(までに|締め?切|〆切|期限|提出|やる$|する$)/.test(t.trim())){ out.type = 'task'; t = t.replace(/までに/,' '); }
+  // 場所：「@渋谷」「渋谷で」「渋谷駅」など
+  if((m = cut(/[@＠]\s*(\S+)/))) out.place = m[1];
+  else if((m = t.match(/(?:^|\s)(\S{1,20}?)(?:で|にて)(?=\s|[^\s]{2,})/)) && !/^(何|なん|一緒|みんな)/.test(m[1])){
+    out.place = m[1]; t = t.replace(m[0], ' ');
+  }
+  else if((m = t.match(/(?:^|\s)(\S*(?:駅|空港|病院|医院|歯科|クリニック|大学|高校|ホール|ドーム|モール|センター|カフェ|公園|美術館|博物館|図書館|役所|ビル|店))(?=\s|$)/))){
+    out.place = m[1]; t = t.replace(m[0], ' ');
+  }
+  if(out.place) out.place = out.place.replace(/^(から|より|に|は|の)/,'');
+  out.title = t.replace(/\s+/g,' ').trim().replace(/^(に|で|から|は|の)\s*/,'').replace(/\s*(に|で|へ|から|の)$/,'').trim();
+  if(!out.title && out.place) out.title = out.place;
+  return out;
 }
 
 function readEditor(el){
@@ -1159,15 +1349,6 @@ document.addEventListener('click', e => {
   Object.entries(h).forEach(([k,v]) => { const f = ed.querySelector(`[data-f="${k}"]`); if(f) f.value = v ?? ''; });
   ed.querySelectorAll('.hist-chip').forEach(c => c.classList.toggle('on', c===b));
   toast('履歴から入れました');
-});
-
-/* 種類がバイトのときだけ入力欄を出す */
-document.addEventListener('change', e => {
-  if(e.target.matches('[data-editor] [data-f="type"]')){
-    const ed = e.target.closest('[data-editor]');
-    ed.querySelector('.work-fields').classList.toggle('hidden', e.target.value!=='work');
-    ed.querySelector('[data-hist]').innerHTML = histHTML(e.target.value, ed.dataset.id);
-  }
 });
 
 /* ========= 一覧の操作 ========= */
@@ -1272,7 +1453,7 @@ $('manualBtn').addEventListener('click', () => {
   const slot = $('manualSlot');
   if(slot.innerHTML){ slot.innerHTML=''; return; }
   slot.innerHTML = editorHTML({type:'event', title:'', date:todayStr(), time:'', memo:''}, 'new');
-  slot.querySelector('[data-f="title"]').focus();
+  slot.querySelector('[data-quick]').focus();
 });
 $('manualSlot').addEventListener('click', e => {
   const btn = e.target.closest('[data-act]'); if(!btn) return;
@@ -1586,13 +1767,18 @@ async function fetchTravel(i, force){
   saveItems(); render();
 }
 
+let pendEdit = -1;
 function renderPreview(){
-  if(!pending.length){ $('previewSlot').innerHTML=''; return; }
+  if(!pending.length){ $('previewSlot').innerHTML=''; pendEdit = -1; return; }
+  if(pending[pendEdit]){
+    $('previewSlot').innerHTML = `<div class="card preview"><div style="font-weight:700;font-size:14px">${pendEdit+1}件目を直す</div>${editorHTML(pending[pendEdit], 'pend')}</div>`;
+    return;
+  }
   $('previewSlot').innerHTML = `<div class="card preview">
     <div style="font-weight:700;font-size:14px">この内容で追加しますか？</div>
     ${pending.map((p,idx)=>`<div class="p-item">
       <span class="badge ${p.type==='task'?'tk':'ev'}">${p.type==='task'?'タスク':'予定'}</span>
-      <span class="title">${esc(p.title)}<br><span class="memo-dot">${p.date?md(p.date):'日付なし'} ${esc(p.time)}${p.place?' · 📍'+esc(p.place):''}${p.cost?' · '+yen(p.cost):''}${p.work?' · 💼'+(p.end?'〜'+esc(p.end):'バイト'):''}${p.tentative?' · 仮':''}${p.memo?' · '+esc(p.memo):''}</span></span>
+      <span class="title" data-pe="${idx}">${esc(p.title)}<span class="edit-hint">✎直す</span><br><span class="memo-dot">${p.date?md(p.date):'日付なし'} ${esc(p.time)}${p.place?' · 📍'+esc(p.place):''}${p.cost?' · '+yen(p.cost):''}${p.work?' · 💼'+(p.end?'〜'+esc(p.end):'バイト'):''}${p.tentative?' · 仮':''}${p.memo?' · '+esc(p.memo):''}</span></span>
       <button class="x" data-rm="${idx}" aria-label="除外">×</button>
     </div>`).join('')}
     <div class="actions">
@@ -1605,6 +1791,17 @@ function renderPreview(){
 $('previewSlot').addEventListener('click', e => {
   const rm = e.target.closest('[data-rm]');
   if(rm){ pending.splice(Number(rm.dataset.rm),1); renderPreview(); return; }
+  const pe = e.target.closest('[data-pe]');
+  if(pe){ pendEdit = Number(pe.dataset.pe); renderPreview(); return; }
+  const pa = e.target.closest('[data-act="pendSave"],[data-act="pendBack"]');
+  if(pa){
+    if(pa.dataset.act==='pendSave'){
+      const ed = pa.closest('[data-editor]'), o = readEditor(ed);
+      if(!o.title.trim()){ toast('タイトルを入れてください'); return; }
+      pending[pendEdit] = normItem({...pending[pendEdit], ...o});
+    }
+    pendEdit = -1; renderPreview(); return;
+  }
   if(e.target.id==='pAdd'){
     items.push(...pending); const n = pending.length; autoTravel(pending); const added = pending;
     setTimeout(() => checkShortfall(added), 0);
@@ -1768,7 +1965,9 @@ $('ticker').addEventListener('click', () => {
 function openSheet(){
   $('addSheet').classList.remove('hidden');
   document.body.style.overflow='hidden';
-  setTimeout(()=>$('aiInput').focus(), 50);
+  // ひとこと入力の欄を最初から開いておく
+  if(!$('manualSlot').innerHTML) $('manualSlot').innerHTML = editorHTML({type:'event', title:'', date:todayStr(), time:'', memo:''}, 'new');
+  setTimeout(()=>{ const q = $('manualSlot').querySelector('[data-quick]'); (q || $('aiInput')).focus(); }, 50);
 }
 function closeSheet(){
   $('addSheet').classList.add('hidden');
