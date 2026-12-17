@@ -249,6 +249,7 @@
   /* 仮の予定 */
   .item.tentative{border-style:dashed;border-width:1.5px;background:transparent}
   .item.tentative .title{color:var(--sub)}
+  .g-badge{display:inline-block;font-size:11px;font-weight:700;border:1.5px solid var(--ev);color:var(--ev);border-radius:6px;padding:0 5px;margin-right:6px;vertical-align:2px}
   .tent-badge{display:inline-block;font-size:11px;font-weight:700;border:1.5px dashed var(--sub);color:var(--sub);border-radius:6px;padding:0 5px;margin-right:6px;vertical-align:2px}
   .dot.tent{background:transparent !important;box-shadow:inset 0 0 0 1.5px var(--ev)}
   .dot.tk.tent{box-shadow:inset 0 0 0 1.5px var(--tk)}
@@ -415,6 +416,20 @@
       </div>
     </div>
 
+    <div class="card">
+      <div class="card-title"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg>Googleカレンダー</div>
+      <div class="hint" id="gStatus" style="margin-top:0">同期パスワードを入れて保存すると、ここでつなげます。</div>
+      <div class="actions">
+        <button class="btn gray" id="gConnect">Googleとつなぐ</button>
+        <button class="btn gray hidden" id="gPullNow">今すぐ読み込む</button>
+        <button class="btn ghost hidden" id="gDisconnect">接続を解除</button>
+      </div>
+      <label style="display:flex;gap:10px;align-items:center;font-size:14px;color:var(--ink);margin-top:14px">
+        <input id="sGcalAdd" type="checkbox" style="width:22px;height:22px;-webkit-appearance:checkbox;appearance:auto">DayLogで追加した予定をGoogleカレンダーにも入れる
+      </label>
+      <div class="hint">Googleカレンダーの予定（前30日〜先90日）がDayLogに「G」つきで表示され、LINE通知にも入ります。「G」の予定を直したり消したりすると、Googleカレンダーにも反映されます。タスクと仮の予定はGoogleに送りません。</div>
+    </div>
+
     <div class="actions" style="margin-bottom:10px"><button class="btn" id="sSave" style="width:100%;justify-content:center;padding:14px">設定を保存</button></div>
     <div class="status" id="sStatus"></div>
   </div>
@@ -535,6 +550,8 @@ function normItem(o){
     travel: o.travel && typeof o.travel==='object' ? o.travel : null,
     done: !!o.done,
     tentative: !!o.tentative,      // 仮の予定（入るかもしれない）
+    gcalId: o.gcalId ? String(o.gcalId) : '',            // Googleカレンダーの予定のID
+    gcalEnd: /^\d{2}:\d{2}$/.test(o.gcalEnd||'') ? o.gcalEnd : '',   // Googleの予定の終了時刻
     createdAt: o.createdAt || Date.now()
   };
 }
@@ -1074,6 +1091,7 @@ function itemHTML(i, terms){
     titleHTML += `<div class="memo-line">📍 ${placeHTML}${travelShort(i)}</div>`;
   }
   if(i.tentative) titleHTML = `<span class="tent-badge">仮</span>` + titleHTML;
+  if(i.gcalId) titleHTML = `<span class="g-badge" title="Googleカレンダー">G</span>` + titleHTML;
   return `<div class="item ${i.done?'done':''} ${i.tentative?'tentative':''}">
     <div class="item-head" data-act="open" data-id="${i.id}">
       ${lead}<span class="title">${titleHTML}</span>${extra.join('')}
@@ -1405,25 +1423,26 @@ $('list').addEventListener('click', e => {
     if(!o.title.trim()){ toast('タイトルを入れてください'); return; }
     const ni = normItem(o); items.push(ni); addingOn = null;
     if(o.date) selDate = o.date;
-    saveItems(); render(); toast('追加しました'); autoTravel([ni]); checkShortfall([ni]); return;
+    saveItems(); render(); toast('追加しました'); autoTravel([ni]); checkShortfall([ni]); gcalAddNew([ni]); return;
   }
   const it = items.find(x=>x.id===ed.dataset.id);
   if(act==='save' && it){
     Object.assign(it, normItem({...it, ...readEditor(ed)}));
-    openId = null; saveItems(); render(); toast('保存しました'); autoTravel([it]); checkShortfall([it]);
+    openId = null; saveItems(); render(); toast('保存しました'); autoTravel([it]); checkShortfall([it]); gcalPush(it);
   }
   if(act==='confirm' && it){
     Object.assign(it, normItem({...it, ...readEditor(ed), tentative:false}));
-    openId = null; saveItems(); render(); toast('確定しました'); checkShortfall([it]); return;
+    openId = null; saveItems(); render(); toast('確定しました'); checkShortfall([it]); gcalPush(it, true); return;
   }
   if(act==='retravel' && it){
     Object.assign(it, normItem({...it, ...readEditor(ed)}));
     fetchTravel(it, true);
   }
   if(act==='delete' && it){
-    if(!confirm(`「${it.title}」を削除しますか？`)) return;
+    if(!confirm(it.gcalId && gcalReady() ? `「${it.title}」を削除しますか？\nGoogleカレンダーからも削除されます。` : `「${it.title}」を削除しますか？`)) return;
     items = items.filter(x=>x.id!==it.id);
     openId = null; saveItems(); render(); toast('削除しました');
+    if(it.gcalId) gcalRemove(it);
   }
 });
 
@@ -1462,7 +1481,7 @@ $('manualSlot').addEventListener('click', e => {
     const o = readEditor(ed);
     if(!o.title.trim()){ toast('タイトルを入れてください'); return; }
     const ni = normItem(o); items.push(ni); saveItems();
-    $('manualSlot').innerHTML=''; closeSheet(); render(); toast('追加しました'); autoTravel([ni]); checkShortfall([ni]);
+    $('manualSlot').innerHTML=''; closeSheet(); render(); toast('追加しました'); autoTravel([ni]); checkShortfall([ni]); gcalAddNew([ni]);
   }
   if(btn.dataset.act==='cancelNew') $('manualSlot').innerHTML='';
 });
@@ -1805,7 +1824,7 @@ $('previewSlot').addEventListener('click', e => {
   if(e.target.id==='pAdd'){
     items.push(...pending); const n = pending.length; autoTravel(pending); const added = pending;
     setTimeout(() => checkShortfall(added), 0);
-    pending = []; $('aiInput').value=''; saveItems(); renderPreview(); closeSheet(); render(); toast(`${n}件追加しました`);
+    pending = []; $('aiInput').value=''; saveItems(); renderPreview(); closeSheet(); render(); toast(`${n}件追加しました`); gcalAddNew(added);
   }
   if(e.target.id==='pCancel'){ pending=[]; renderPreview(); }
 });
@@ -1822,6 +1841,8 @@ function fillSettings(){
   setPayModeUI(settings.payMode || 'fixed');
   $('sPayDay').value = settings.payDay || ''; $('sPayAmt').value = settings.payAmt ?? ''; $('sPayShift').checked = settings.payShift !== false;
   renderThemes();
+  $('sGcalAdd').checked = settings.gcalAutoAdd !== false;
+  gcalRefreshStatus();
 }
 function renderModelSelect(){
   const list = settings.modelList?.list || [];
@@ -1874,6 +1895,7 @@ $('sSave').addEventListener('click', () => {
   settings.closeDay = $('sCloseDay').value;
   settings.payMonth = $('sPayMonth').value;
   settings.nightBonus = $('sNight').checked;
+  settings.gcalAutoAdd = $('sGcalAdd').checked;
   saveSettings(); $('sStatus').textContent = '保存しました'; toast('設定を保存しました');
   if(settings.syncSecret) pushSync();
 });
@@ -1927,6 +1949,122 @@ async function pushSync(){
     $('syncStatus').textContent = '☁ 同期できませんでした：' + err.message;
   }
 }
+
+/* ========= Googleカレンダー ========= */
+const GCAL_PAST = 30, GCAL_AHEAD = 90;   // 読み込む範囲（今日から前後の日数）
+const gcalReady = () => !!(settings.syncSecret && settings.gcalConnected);
+const gcalOK = i => i.type==='event' && !i.tentative && /^\d{4}-\d{2}-\d{2}$/.test(i.date||'');
+// Googleに送る内容（DayLogだけの情報は送らない）
+const gcalBody = i => ({type:i.type, title:i.title, date:i.date, time:i.time, end:i.end, work:i.work, gcalEnd:i.gcalEnd, place:i.place, memo:i.memo});
+async function gcalApi(method, body, query=''){
+  const r = await fetch('/api/gcal' + query, {
+    method, headers:{'Content-Type':'application/json','x-app-secret':settings.syncSecret},
+    body: method==='POST' ? JSON.stringify(body) : undefined
+  });
+  const j = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(j.error || ('HTTP '+r.status));
+  return j;
+}
+function gcalLost(err){
+  if(/接続が切れました|つながっていません/.test(err.message)){ settings.gcalConnected = false; saveSettings(); }
+}
+// DayLogの予定に、Googleの予定を混ぜる（同じ予定は1つにまとめ、費用や移動などDayLogだけの情報は残す）
+function mergeGcal(list, gItems, from, to){
+  const old = new Map(list.filter(i => i.gcalId).map(i => [i.gcalId, i]));
+  const ids = new Set(gItems.map(g => g.gcalId));
+  const kept = list.filter(i => !i.gcalId || (!ids.has(i.gcalId) && (!i.date || i.date < from || i.date > to)));
+  const added = [];
+  const fresh = gItems.map(g => {
+    const o = old.get(g.gcalId);
+    if(!o){ const n = normItem(g); added.push(n); return n; }
+    return normItem({...o, ...g, id:o.id, createdAt:o.createdAt});
+  });
+  return {list: [...kept, ...fresh], added};
+}
+let gcalPulling = false, gcalLastPull = 0;
+async function gcalPull(force){
+  if(!gcalReady() || gcalPulling) return;
+  if(!force && Date.now() - gcalLastPull < 5*60e3) return;
+  gcalPulling = true;
+  try{
+    const t = todayStr(), from = addDays(t, -GCAL_PAST), to = addDays(t, GCAL_AHEAD);
+    const j = await gcalApi('GET', null, `?action=events&from=${from}&to=${to}`);
+    const before = JSON.stringify(items);
+    const res = mergeGcal(items, j.events || [], from, to);
+    items = res.list; gcalLastPull = Date.now();
+    if(JSON.stringify(items) !== before){ saveItems(); render(); }
+    if(res.added.length) autoTravel(res.added);
+    if(force) toast(`Googleカレンダーから${(j.events||[]).length}件読み込みました`);
+  }catch(err){
+    gcalLost(err);
+    if(force) toast('Googleカレンダー：' + err.message, 3500, true);
+  }finally{ gcalPulling = false; }
+}
+// 新しく追加した予定をGoogleにも入れる
+async function gcalAddNew(list){
+  if(!gcalReady() || settings.gcalAutoAdd === false) return;
+  const todo = list.filter(x => gcalOK(x) && !x.gcalId);
+  if(!todo.length) return;
+  for(const i of todo){
+    try{
+      const j = await gcalApi('POST', {action:'insert', item:gcalBody(i)});
+      const cur = items.find(x => x.id===i.id); if(cur){ cur.gcalId = j.gcalId; }
+    }catch(err){ gcalLost(err); toast('Googleに追加できませんでした：' + err.message, 3500, true); }
+  }
+  saveItems(); render();
+}
+// 直した予定をGoogleにも反映（確定にしたときは、まだなければGoogleに追加）
+async function gcalPush(i, addIfNew){
+  if(!gcalReady()) return;
+  if(!i.gcalId){ if(addIfNew) gcalAddNew([i]); return; }
+  if(i.type!=='event' || !i.date) return;
+  try{
+    const j = await gcalApi('POST', {action:'update', gcalId:i.gcalId, item:gcalBody(i)});
+    if(j.gone){ i.gcalId = ''; saveItems(); render(); toast('Googleカレンダーでは消えていたので、DayLogだけに残しました', 3500); }
+  }catch(err){ gcalLost(err); toast('Googleに反映できませんでした：' + err.message, 3500, true); }
+}
+async function gcalRemove(i){
+  if(!gcalReady()) return;
+  try{ await gcalApi('POST', {action:'delete', gcalId:i.gcalId}); }
+  catch(err){ gcalLost(err); toast('Googleから削除できませんでした：' + err.message, 3500, true); }
+}
+async function gcalRefreshStatus(){
+  const show = on => { $('gConnect').textContent = on ? 'つなぎ直す' : 'Googleとつなぐ';
+    $('gPullNow').classList.toggle('hidden', !on); $('gDisconnect').classList.toggle('hidden', !on); };
+  show(gcalReady());
+  if(!settings.syncSecret){ $('gStatus').textContent = '同期パスワードを入れて保存すると、ここでつなげます。'; return; }
+  try{
+    const j = await gcalApi('GET');
+    if(!j.configured){ $('gStatus').textContent = 'VercelにGOOGLE_CLIENT_IDとGOOGLE_CLIENT_SECRETを入れて、Redeployしてください。'; settings.gcalConnected = false; }
+    else { settings.gcalConnected = !!j.connected; $('gStatus').textContent = j.connected ? '✓ つながっています' : `まだつながっていません。Google Cloudのリダイレクト URI には ${j.redirectUri} を登録してください。`; }
+    saveSettings(); show(gcalReady());
+  }catch(err){ $('gStatus').textContent = '確認できませんでした：' + err.message; }
+}
+$('gConnect').addEventListener('click', async () => {
+  if(!settings.syncSecret){ toast('先に同期パスワードを入れて「設定を保存」してください', 3000); return; }
+  try{ const j = await gcalApi('POST', {action:'start'}); location.href = j.url; }
+  catch(err){ $('gStatus').textContent = 'つなげませんでした：' + err.message; }
+});
+$('gPullNow').addEventListener('click', () => gcalPull(true));
+$('gDisconnect').addEventListener('click', async () => {
+  if(!confirm('Googleカレンダーとの接続を解除しますか？\nGoogleから読み込んだ「G」の予定はDayLogの表示から消えます（Googleカレンダーには残ります）。')) return;
+  try{
+    await gcalApi('POST', {action:'disconnect'});
+    settings.gcalConnected = false; saveSettings();
+    // Googleから読み込んだ予定は消し、DayLogで作った予定は残す
+    items = items.filter(i => !(i.gcalId && String(i.id).startsWith('g_')));
+    items.forEach(i => { i.gcalId = ''; i.gcalEnd = ''; }); saveItems(); render();
+    gcalRefreshStatus(); toast('接続を解除しました');
+  }catch(err){ $('gStatus').textContent = '解除できませんでした：' + err.message; }
+});
+// Googleでログインして戻ってきたとき
+(() => {
+  const q = new URLSearchParams(location.search);
+  const g = q.get('gcal'); if(!g) return;
+  history.replaceState(null, '', location.pathname);
+  if(g==='ok'){ settings.gcalConnected = true; saveSettings(); setTimeout(() => { toast('Googleカレンダーとつながりました'); gcalPull(true); }, 300); }
+  else setTimeout(() => toast('Googleとつなげませんでした（' + (q.get('reason')||'不明') + '）', 4000, true), 300);
+})();
 
 /* ========= 右上：期限が近いタスクの流れる表示 ========= */
 const TICKER_DAYS = 7;   // 何日先までの期限を流すか
@@ -2086,7 +2224,8 @@ if(!settings.home && !settings.homeAsked) $('welcome').classList.remove('hidden'
 if(view==='cal') selDate = todayStr();
 render();
 // 日付が変わったら表示を更新
-document.addEventListener('visibilitychange', () => { if(!document.hidden) render(); });
+document.addEventListener('visibilitychange', () => { if(!document.hidden){ render(); gcalPull(); } });
+gcalPull();
 </script>
 </body>
 </html>

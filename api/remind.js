@@ -1,6 +1,6 @@
 // その日の最初の予定について、家を出る時刻の1時間半前にLINEを送る（移動時間が不明なら予定の開始時刻の2時間前）
 // cron-job.org などから5分おきに呼び出す：https://<あなたのURL>/api/remind?key=<CRON_SECRET>
-import { loadData, linePush, markOnce, unmark, jstDate, safeEqual, json, leaveTime, weatherAdviceText } from './_lib.js';
+import { loadData, linePush, markOnce, unmark, jstDate, safeEqual, json, leaveTime, weatherAdviceText, withGcal } from './_lib.js';
 
 const BEFORE_MIN = 90;          // 家を出る時刻の何分前に送るか
 const BEFORE_MIN_NO_TRAVEL = 120; // 移動時間がわからないときは、予定の開始時刻の何分前に送るか
@@ -16,7 +16,9 @@ export async function GET(request) {
 
   try {
     const today = jstDate();
-    const { items = [], weatherPlace = '' } = await loadData();
+    const data = await loadData();
+    const weatherPlace = data.weatherPlace || '';
+    const items = await withGcal(data.items || [], today, today);  // Googleカレンダーの予定も入れる
     // 時刻つきの予定のうち、今日いちばん早いもの
     const first = items
       .filter(i => i.type === 'event' && !i.tentative && i.date === today && /^\d{2}:\d{2}$/.test(i.time || ''))  // 仮の予定は除く
