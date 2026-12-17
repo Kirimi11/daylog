@@ -25,12 +25,12 @@ async function redis(command) {
   return j.result;
 }
 const STATE_KEY = 'dmp:state';
-// state = { conf:{handle, prefs:[], days}, events:{key: ev}, checked:{key: 時刻}, lastRun:{...} }
+// state = { conf:{handle, prefs:[]}, events:{key: ev}, checked:{key: 時刻}, lastRun:{...} }
 export async function loadState() {
   const v = await redis(['GET', STATE_KEY]);
   const s = v ? JSON.parse(v) : {};
   return {
-    conf: { handle: '', prefs: [], days: 21, ...(s.conf || {}) },
+    conf: { handle: '', prefs: [], ...(s.conf || {}) },
     events: s.events || {},
     checked: s.checked || {},
     lastRun: s.lastRun || null,
@@ -253,11 +253,17 @@ async function pool(list, n, fn) {
 }
 
 /* ---------- まとめて調べる（毎日の定期実行・アプリの「いま探す」） ---------- */
-const MAX_CHECKS = 80;   // 1回で参加表明者一覧を開く大会の数の上限
+const MAX_CHECKS = 100;   // 1回で参加表明者一覧を開く大会の数の上限
+// 何日先まで見るかは決めず、近い日の大会から順に確かめる。
+// 前に確かめた大会は、日が近いほどこまめに、遠いほど間を空けて確かめ直す
+const recheckAfter = (date, today) => {
+  const d = Math.round((new Date(date) - new Date(today)) / 864e5);
+  return (d <= 7 ? 20 : d <= 21 ? 70 : 165) * 3600e3;   // 1週間以内：毎朝／3週間以内：3日ごと／それより先：1週間ごと
+};
 export async function runScan(state) {
-  const { handle, prefs, days } = state.conf;
-  const report = { at: Date.now(), listed: 0, candidates: 0, checked: 0, found: 0, errors: 0, note: '' };
-  const today = jstToday(), until = jstToday(Math.min(Math.max(Number(days) || 21, 1), 60));
+  const { handle, prefs } = state.conf;
+  const report = { at: Date.now(), listed: 0, candidates: 0, checked: 0, found: 0, errors: 0, until: '', later: 0, note: '' };
+  const today = jstToday(), until = jstToday(60);
 
   // 1) すでに見つけた大会・貼り付けた大会を確かめ直す（取り消しに気づくため）
   const known = Object.values(state.events).filter(e => e.date >= today && (e.status === 'entered' || e.manual)).map(e => e.key);
@@ -269,12 +275,15 @@ export async function runScan(state) {
     report.listed = list.length;
     if (!list.length) report.note = '大会日程の一覧を読み取れませんでした（サイトの作りが変わったかもしれません）';
     const prefOk = p => prefs.some(x => norm(p).startsWith(norm(x).replace(/[都府県]$/, '')));
-    fresh = list
+    const due = list
       .filter(x => x.date >= today && x.date <= until && prefOk(x.pref) && !known.includes(x.key))
-      .sort((a, b) => (state.checked[a.key] || 0) - (state.checked[b.key] || 0) || a.date.localeCompare(b.date))
-      .slice(0, Math.max(0, MAX_CHECKS - known.length))
-      .map(x => x.key);
+      .filter(x => Date.now() - (state.checked[x.key] || 0) >= recheckAfter(x.date, today))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const take = due.slice(0, Math.max(0, MAX_CHECKS - known.length));
+    fresh = take.map(x => x.key);
     report.candidates = fresh.length;
+    report.until = take.length ? take[take.length - 1].date : '';
+    report.later = due.length - take.length;   // 数が多くて、次の朝に回した大会
   } else if (!handle) {
     report.note = 'プレイヤー名が未設定なので、貼り付けた大会だけを確かめました';
   }

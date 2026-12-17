@@ -436,10 +436,8 @@
       <div class="hint" style="margin-top:0">参加表明した大会を、予定に自動で入れます。DMPランキングのパスワードは使いません。公開されている「参加表明者一覧」から、あなたのプレイヤー名を探します。使うには上の同期パスワードが必要です。</div>
       <label for="dHandle">DMPランキングのプレイヤー名（参加表明者一覧に出る名前）</label>
       <input id="dHandle" autocomplete="off" placeholder="例：ゆうた">
-      <div class="row">
-        <div><label for="dPrefs">探す地域（都道府県・複数はカンマ区切り）</label><input id="dPrefs" placeholder="例：東京都, 埼玉県"></div>
-        <div><label for="dDays">何日先まで</label><input id="dDays" inputmode="numeric" placeholder="21"></div>
-      </div>
+      <label for="dPrefs">探す地域（都道府県・複数はカンマ区切り）</label>
+      <input id="dPrefs" placeholder="例：東京都, 埼玉県">
       <div class="actions">
         <button class="btn gray" id="dSaveConf">この内容で保存</button>
         <button class="btn gray" id="dScan">いま探す</button>
@@ -448,7 +446,7 @@
       <input id="dUrl" inputmode="url" autocomplete="off" placeholder="https://www.dmp-ranking.com/event.asp?ShopID=…">
       <div class="actions"><button class="btn gray" id="dAdd">追加</button></div>
       <div id="dList"></div>
-      <div class="hint">毎朝6時ごろに自動で探します。参加表明を取り消した大会は、予定からも消えます。</div>
+      <div class="hint">毎朝6時ごろに自動で探します。何日先まで見るかは自動で決め、近い日の大会から順に確かめます。参加表明を取り消した大会は、予定からも消えます。</div>
       <div class="status" id="dStatus"></div>
     </div>
 
@@ -2145,7 +2143,6 @@ function dmpShow(j){
   if(document.activeElement?.closest?.('#dmpCard') == null){
     $('dHandle').value = c.handle || '';
     $('dPrefs').value = (c.prefs || []).join(', ');
-    $('dDays').value = c.days || '';
   }
   const evs = (j.events || []).filter(e => e.status === 'entered' || e.status === 'gone' || e.manual);
   $('dList').innerHTML = evs.length ? evs.map(e => `<div class="hint" style="display:flex;gap:8px;align-items:center">
@@ -2155,7 +2152,7 @@ function dmpShow(j){
   const r = j.lastRun || j.report;
   if(r){
     const d = new Date(r.at);
-    $('dStatus').textContent = `最後に探した時刻 ${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}：${r.checked}件の大会を確認、参加表明 ${r.found}件${r.errors ? `、読めなかった大会 ${r.errors}件` : ''}${r.note ? '。' + r.note : ''}`;
+    $('dStatus').textContent = `最後に探した時刻 ${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}：${r.checked}件の大会を確認${r.until ? `（${md(r.until)}の大会まで）` : ''}、参加表明 ${r.found}件${r.later ? `、次の朝に回した大会 ${r.later}件` : ''}${r.errors ? `、読めなかった大会 ${r.errors}件` : ''}${r.note ? '。' + r.note : ''}`;
   }
 }
 async function dmpLoad(){
@@ -2170,7 +2167,7 @@ async function dmpAction(body, busy){
   catch(e){ $('dStatus').textContent = '失敗しました：' + e.message; }
 }
 $('dSaveConf').addEventListener('click', async () => {
-  const j = await dmpAction({action:'settings', handle:$('dHandle').value, prefs:$('dPrefs').value, days:$('dDays').value}, '保存しています…');
+  const j = await dmpAction({action:'settings', handle:$('dHandle').value, prefs:$('dPrefs').value}, '保存しています…');
   if(j) toast('大会の設定を保存しました');
 });
 $('dScan').addEventListener('click', () => dmpAction({action:'scan'}, '大会を探しています…（1分ほどかかることがあります）'));
