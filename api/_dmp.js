@@ -25,14 +25,15 @@ async function redis(command) {
   return j.result;
 }
 const STATE_KEY = 'dmp:state';
-// state = { conf:{handle, prefs:[]}, events:{key: ev}, checked:{key: 時刻}, lastRun:{...} }
+// state = { conf:{handle}, events:{key: ev}, checked:{key: 時刻}, areas:{地域: 参加した回数}, lastRun:{...} }
 export async function loadState() {
   const v = await redis(['GET', STATE_KEY]);
   const s = v ? JSON.parse(v) : {};
   return {
-    conf: { handle: '', prefs: [], ...(s.conf || {}) },
+    conf: { handle: '', ...(s.conf || {}) },
     events: s.events || {},
     checked: s.checked || {},
+    areas: s.areas || {},
     lastRun: s.lastRun || null,
   };
 }
@@ -229,10 +230,16 @@ export async function syncServerData(events) {
 /* ---------- 1つの大会を調べる ---------- */
 // manual：アプリでURLを貼って追加した大会
 export async function checkEvent(state, key, manual = false) {
-  const html = await fetchHtml(eventUrl(key));
-  const ev = { ...(state.events[key] || {}), ...parseEvent(html, key) };
+  const { handle } = state.conf;
+  let entered = null;   // null＝名前が未設定で確かめられない
+  if (handle) {
+    entered = hasEntrant(await fetchHtml(entryUrl(key)), handle);
+    state.checked[key] = Date.now();
+    // まだ参加が見つかっていない大会で名前がなければ、大会ページは開かない（サイトへのアクセスを減らす）
+    if (!entered && !manual && !state.events[key]) return { key, status: 'not', checkedAt: Date.now() };
+  }
+  const ev = { ...(state.events[key] || {}), ...parseEvent(await fetchHtml(eventUrl(key)), key) };
   if (manual) ev.manual = true;
-  const entered = state.conf.handle ? hasEntrant(await fetchHtml(entryUrl(key)), state.conf.handle) : null;
   if (entered === true) { ev.status = 'entered'; ev.confirmed = true; }
   // 一覧で名前を一度見つけた大会から名前が消えたら「取り消し」
   else if (entered === false) ev.status = ev.confirmed ? 'gone' : ev.manual ? 'entered' : 'not';
@@ -243,61 +250,75 @@ export async function checkEvent(state, key, manual = false) {
 }
 
 // 並べて少しずつ調べる（相手のサイトに負担をかけないよう同時に4件まで）
-async function pool(list, n, fn) {
-  const res = [];
+// deadline（時刻）を過ぎたら、新しくは始めない（結果は undefined のまま）
+async function pool(list, n, fn, deadline = Infinity) {
+  const res = new Array(list.length);
   let i = 0;
   await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => {
-    while (i < list.length) { const k = i++; res[k] = await fn(list[k]).catch(e => ({ error: e.message })); }
+    while (i < list.length && Date.now() < deadline) { const k = i++; res[k] = await fn(list[k]).catch(e => ({ error: e.message })); }
   }));
   return res;
 }
 
 /* ---------- まとめて調べる（毎日の定期実行・アプリの「いま探す」） ---------- */
-const MAX_CHECKS = 100;   // 1回で参加表明者一覧を開く大会の数の上限
-// 何日先まで見るかは決めず、近い日の大会から順に確かめる。
+// 全国の大会から探す。何日先まで見るかは決めず、時間が許す分だけ近い日の大会から順に確かめる。
 // 前に確かめた大会は、日が近いほどこまめに、遠いほど間を空けて確かめ直す
+const TIME_BUDGET = 45 * 1000;   // 1回の実行で大会を確かめる時間（Vercelの上限60秒より短く）
+const MAX_CHECKS = 400;          // 念のための上限
 const recheckAfter = (date, today) => {
   const d = Math.round((new Date(date) - new Date(today)) / 864e5);
-  return (d <= 7 ? 20 : d <= 21 ? 70 : 165) * 3600e3;   // 1週間以内：毎朝／3週間以内：3日ごと／それより先：1週間ごと
+  return (d <= 3 ? 20 : d <= 7 ? 44 : d <= 14 ? 70 : 165) * 3600e3;
 };
+const areaOf = pref => norm(pref).split(' ')[0].replace(/[都府県]$/, '');
 export async function runScan(state) {
-  const { handle, prefs } = state.conf;
-  const report = { at: Date.now(), listed: 0, candidates: 0, checked: 0, found: 0, errors: 0, until: '', later: 0, note: '' };
+  const { handle } = state.conf;
+  const started = Date.now();
+  const report = { at: started, listed: 0, candidates: 0, checked: 0, found: 0, errors: 0, until: '', later: 0, note: '' };
   const today = jstToday(), until = jstToday(60);
 
   // 1) すでに見つけた大会・貼り付けた大会を確かめ直す（取り消しに気づくため）
   const known = Object.values(state.events).filter(e => e.date >= today && (e.status === 'entered' || e.manual)).map(e => e.key);
 
-  // 2) 名前と地域が決まっていれば、大会日程から新しい大会を探す
-  let fresh = [];
-  if (handle && prefs.length) {
+  // 2) 名前が決まっていれば、全国の大会日程から新しい大会を探す
+  let fresh = [], prefOf = {}, dateOf = {};
+  if (handle) {
     const list = parseSchedule(await fetchHtml(`${BASE}/schedule.asp`));
     report.listed = list.length;
     if (!list.length) report.note = '大会日程の一覧を読み取れませんでした（サイトの作りが変わったかもしれません）';
-    const prefOk = p => prefs.some(x => norm(p).startsWith(norm(x).replace(/[都府県]$/, '')));
+    // 前に参加した地域とリモート大会を先に確かめる
+    const usual = a => (state.areas[a] || 0) > 0 || /リモート/.test(a);
     const due = list
-      .filter(x => x.date >= today && x.date <= until && prefOk(x.pref) && !known.includes(x.key))
+      .filter(x => x.date >= today && x.date <= until && !known.includes(x.key))
       .filter(x => Date.now() - (state.checked[x.key] || 0) >= recheckAfter(x.date, today))
-      .sort((a, b) => a.date.localeCompare(b.date));
-    const take = due.slice(0, Math.max(0, MAX_CHECKS - known.length));
-    fresh = take.map(x => x.key);
-    report.candidates = fresh.length;
-    report.until = take.length ? take[take.length - 1].date : '';
-    report.later = due.length - take.length;   // 数が多くて、次の朝に回した大会
-  } else if (!handle) {
+      .map(x => ({ ...x, first: usual(areaOf(x.pref)) || /リモート/.test(x.pref) ? 0 : 1 }))
+      .sort((a, b) => a.first - b.first || a.date.localeCompare(b.date));
+    fresh = due.slice(0, MAX_CHECKS).map(x => x.key);
+    due.forEach(x => { prefOf[x.key] = x.pref; dateOf[x.key] = x.first ? x.date : ''; });
+  } else {
     report.note = 'プレイヤー名が未設定なので、貼り付けた大会だけを確かめました';
   }
 
   const keys = [...known, ...fresh];
-  const results = await pool(keys, 4, k => checkEvent(state, k));
-  results.forEach((ev, idx) => {
-    if (!ev || ev.error) { report.errors++; return; }
+  const results = await pool(keys, 4, k => checkEvent(state, k), started + TIME_BUDGET);
+  for (let idx = 0; idx < keys.length; idx++) {
+    const ev = results[idx];
+    if (ev === undefined) { if (idx >= known.length) report.later++; continue; }   // 時間切れで次に回した
+    if (!ev || ev.error) { report.errors++; continue; }
     report.checked++;
     const k = keys[idx];
-    if (ev.status === 'not' && !state.events[k]?.manual) { delete state.events[k]; return; }
+    if (idx >= known.length) report.candidates++;
+    if (ev.status === 'not' && !state.events[k]?.manual) { delete state.events[k]; continue; }
+    if (prefOf[k]) ev.pref = prefOf[k];
+    const isNew = !state.events[k]?.confirmed && ev.confirmed;
     state.events[k] = { ...state.events[k], ...ev };
     if (ev.status === 'entered') report.found++;
-  });
+    if (isNew && ev.pref) { const a = areaOf(ev.pref); state.areas[a] = (state.areas[a] || 0) + 1; }
+  }
+  // ほかの地域の大会を、どの日の分まで確かめたか（全部確かめ終わったときは空）
+  if (report.later) {
+    report.until = fresh.filter((k, i) => results[known.length + i] !== undefined)
+      .map(k => dateOf[k]).filter(Boolean).sort().pop() || '';
+  }
   state.lastRun = report;
   return report;
 }

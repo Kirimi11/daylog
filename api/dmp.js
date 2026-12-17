@@ -4,7 +4,7 @@
 //        Vercelの定期実行：Authorization: Bearer CRON_SECRET
 //        cron-job.orgなど：/api/dmp?key=CRON_SECRET
 //  POST （アプリから） action:
-//        settings { handle, prefs }       … プレイヤー名・地域
+//        settings { handle }              … プレイヤー名（全国の大会から探す）
 //        add      { url }                 … 大会ページのURLを貼って1件追加
 //        remove   { key }                 … 追加した大会を外す
 //        scan                             … いますぐ探す
@@ -40,9 +40,7 @@ export async function POST(request) {
     const state = await loadState();
 
     if (body.action === 'settings') {
-      const prefs = (Array.isArray(body.prefs) ? body.prefs : String(body.prefs || '').split(/[,、，\s]+/))
-        .map(norm).filter(Boolean).slice(0, 10);
-      state.conf = { handle: norm(body.handle).slice(0, 50), prefs };
+      state.conf = { handle: norm(body.handle).slice(0, 50) };
       await saveState(state);
       return json({ ok: true, ...publicState(state) });
     }
