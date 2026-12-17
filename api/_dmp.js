@@ -1,0 +1,285 @@
+// DMPランキング（デュエマ公認大会サイト）から、参加表明した大会を読み取る処理
+// ファイル名が _ で始まるので、Vercelではページとして公開されません。
+//
+// しくみ：
+//  - DMPランキングのパスワードは使いません（保存もしません）
+//  - 大会ページと「参加表明者一覧」は誰でも見られる公開ページなので、そこだけを読みます
+//  - 自分のプレイヤー名（ハンドルネーム）が参加表明者一覧にある大会を、DayLogの予定にします
+import { loadData, saveData } from './_lib.js';
+
+const BASE = 'https://www.dmp-ranking.com';
+const UA = 'DayLog/1.0 (personal schedule tool)';
+
+/* ---------- 保存（Upstash Redis） ---------- */
+const REDIS_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+const REDIS_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+async function redis(command) {
+  if (!REDIS_URL || !REDIS_TOKEN) throw new Error('Upstash Redisが未接続です');
+  const r = await fetch(REDIS_URL, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${REDIS_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(command),
+  });
+  const j = await r.json();
+  if (j.error) throw new Error(j.error);
+  return j.result;
+}
+const STATE_KEY = 'dmp:state';
+// state = { conf:{handle, prefs:[], days}, events:{key: ev}, checked:{key: 時刻}, lastRun:{...} }
+export async function loadState() {
+  const v = await redis(['GET', STATE_KEY]);
+  const s = v ? JSON.parse(v) : {};
+  return {
+    conf: { handle: '', prefs: [], days: 21, ...(s.conf || {}) },
+    events: s.events || {},
+    checked: s.checked || {},
+    lastRun: s.lastRun || null,
+  };
+}
+export async function saveState(s) {
+  // 終わった大会は14日たったら消す
+  const old = jstToday(-14);
+  for (const [k, ev] of Object.entries(s.events)) if (ev.date && ev.date < old) delete s.events[k];
+  for (const [k, t] of Object.entries(s.checked)) if (Date.now() - t > 30 * 864e5) delete s.checked[k];
+  await redis(['SET', STATE_KEY, JSON.stringify(s)]);
+}
+
+/* ---------- 小さな道具 ---------- */
+const jstToday = (offset = 0) => new Date(Date.now() + 9 * 3600e3 + offset * 864e5).toISOString().slice(0, 10);
+const pad = n => String(n).padStart(2, '0');
+export const norm = s => String(s || '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', yen: '¥' };
+const decodeEntities = s => s
+  .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+  .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+  .replace(/&([a-z]+);/gi, (m, n) => ENT[n.toLowerCase()] ?? m);
+
+// HTML → 行ごとの文字（表のマスや改行で区切る）
+export function htmlLines(html) {
+  const t = String(html)
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(td|th|tr|div|p|li|h\d|table|span)>/gi, '\n')
+    .replace(/<[^>]+>/g, '');
+  return decodeEntities(t).split('\n').map(norm).filter(Boolean);
+}
+
+// 大会のキー（ShopID-EventID-Seq）とURL
+export const eventKey = (shop, ev, seq) => `${shop}-${ev}-${seq}`;
+export const eventUrl = key => {
+  const [s, e, q] = key.split('-');
+  return `${BASE}/event.asp?ShopID=${s}&EventID=${e}&Seq=${q}`;
+};
+const entryUrl = key => eventUrl(key).replace('/event.asp', '/evententry.asp');
+// 貼り付けられたURL（または文字）から大会のキーを取り出す
+export function keyFromUrl(text) {
+  const t = String(text || '');
+  if (!/dmp-ranking\.com/i.test(t) && /^https?:/i.test(t.trim())) return null;
+  const m = t.match(/ShopID=(\d+)[^\d]+EventID=(\d+)[^\d]+Seq=(\d+)/i);
+  return m ? eventKey(m[1], m[2], m[3]) : null;
+}
+
+/* ---------- ページを読む（文字コードはShift_JISのことがあるので見分ける） ---------- */
+export async function fetchHtml(url) {
+  const r = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'ja' }, redirect: 'follow' });
+  if (!r.ok) throw new Error(`DMPランキングを開けませんでした（HTTP ${r.status}）`);
+  const buf = new Uint8Array(await r.arrayBuffer());
+  return decodeBody(buf, r.headers.get('content-type') || '');
+}
+export function decodeBody(buf, contentType = '') {
+  const head = new TextDecoder('latin1').decode(buf.slice(0, 3000));
+  const cs = (contentType.match(/charset=([\w-]+)/i) || head.match(/charset=["']?([\w-]+)/i) || [])[1];
+  const label = /shift|sjis|x-sjis|windows-31j|cp932/i.test(cs || '') ? 'shift_jis' : /euc/i.test(cs || '') ? 'euc-jp' : (cs || 'utf-8');
+  let text;
+  try { text = new TextDecoder(label).decode(buf); } catch (e) { text = new TextDecoder('utf-8').decode(buf); }
+  // 文字コードが書かれていなくて文字化けしたら、Shift_JISで読み直す
+  if (!cs && (text.match(/\uFFFD/g) || []).length > 5) text = new TextDecoder('shift_jis').decode(buf);
+  return text;
+}
+
+/* ---------- 大会ページ（event.asp）を読む ---------- */
+const PREF_RE = /^(北海道|東京都|京都府|大阪府|.{2,3}県)\S/;
+export function parseEvent(html, key) {
+  const lines = htmlLines(html);
+  const all = lines.join('\n');
+  const pick = re => (all.match(re) || [])[1] || '';
+  const dm = all.match(/開催日\s*[:：]\s*(\d{4})\s*[\/年\-]\s*(\d{1,2})\s*[\/月\-]\s*(\d{1,2})/);
+  if (!dm) throw new Error('大会ページから開催日を読み取れませんでした');
+  const date = `${dm[1]}-${pad(dm[2])}-${pad(dm[3])}`;
+  const hm = s => { const m = String(s).match(/(\d{1,2}):(\d{2})/); return m ? `${pad(m[1])}:${m[2]}` : ''; };
+  const reception = hm(pick(/受付開始時刻\s*[:：]\s*(\d{1,2}:\d{2})/));
+  const start = hm(pick(/大会開始時刻\s*[:：]\s*(\d{1,2}:\d{2})/));
+  const endTime = hm(pick(/終了予定時[刻間]\s*[:：]?\s*(\d{1,2}:\d{2})/));
+  const feeText = pick(/参加費\s*[:：]\s*([^\n]+)/);
+  const cost = /無料/.test(feeText) ? 0 : (Number((feeText.match(/[\d,]+/) || [''])[0].replace(/,/g, '')) || null);
+  const venue = pick(/会場\s*[:：]\s*([^\n]+)/);
+  const format = pick(/フォーマット\s*[:：]\s*([^\n]+?)(?:\s+大会方式|$)/m);
+  const capacity = pick(/定員\s*[:：]\s*(\d+)/);
+  // 住所：会場の行より後で、都道府県から始まる最初の行
+  const vi = lines.findIndex(l => /^会場\s*[:：]/.test(l));
+  const addrLine = lines.slice(vi >= 0 ? vi + 1 : 0).find(l => PREF_RE.test(l)) || '';
+  const address = addrLine.replace(/\[地図\]|［地図］/g, '').trim();
+  // 大会名：「開催日」の行の前にある、ボタン以外の行
+  const di = lines.findIndex(l => /開催日\s*[:：]/.test(l));
+  let name = '';
+  for (let k = di - 1; k >= 0 && k >= di - 4; k--) {
+    if (!/^(戻る|参加表明者一覧)$/.test(lines[k])) { name = lines[k]; break; }
+  }
+  return {
+    key, url: eventUrl(key), name: name || 'デュエマ大会', date,
+    reception, start, endTime, cost, venue, address, format, capacity,
+  };
+}
+
+/* ---------- 参加表明者一覧（evententry.asp）に自分の名前があるか ---------- */
+export function hasEntrant(html, handle) {
+  const h = norm(handle);
+  if (!h) return false;
+  return htmlLines(html).some(l => l === h);
+}
+
+/* ---------- 大会日程（schedule.asp）の一覧から、近い大会を拾う ---------- */
+// 返す形：[{key, date, pref, name}]
+export function parseSchedule(html) {
+  const rows = String(html).split(/<tr[\s>]/i).slice(1);
+  const out = [];
+  const seen = new Set();
+  for (const row of rows) {
+    let m = row.match(/ShopID=(\d+)(?:&amp;|&)EventID=(\d+)(?:&amp;|&)Seq=(\d+)/i);
+    if (!m) m = row.match(/on\w+\s*=\s*["'][^"']*\(\s*['"]?(\d+)['"]?\s*,\s*['"]?(\d+)['"]?\s*,\s*['"]?(\d+)['"]?\s*\)/i);
+    if (!m) continue;
+    const key = eventKey(m[1], m[2], m[3]);
+    if (seen.has(key)) continue;
+    const cells = row.split(/<t[dh][\s>]/i).slice(1).map(c => htmlLines('<x>' + c).join(' '));
+    const di = cells.findIndex(c => /^\d{2,4}\/\d{1,2}\/\d{1,2}$/.test(c));
+    if (di < 0) continue;
+    const [y, mo, d] = cells[di].split('/').map(Number);
+    const date = `${y < 100 ? 2000 + y : y}-${pad(mo)}-${pad(d)}`;
+    seen.add(key);
+    out.push({ key, date, pref: cells[di + 1] || '', name: cells[di + 2] || '' });
+  }
+  return out;
+}
+
+/* ---------- DayLogの予定にする ---------- */
+export function eventToItem(ev) {
+  const memo = [
+    ev.venue ? `会場：${ev.venue}` : '',
+    ev.reception ? `受付 ${ev.reception}〜` : '',
+    ev.start ? `大会開始 ${ev.start}` : '',
+    ev.endTime ? `終了予定 ${ev.endTime}` : '',
+    ev.format ? `フォーマット：${ev.format}` : '',
+    ev.capacity ? `定員 ${ev.capacity}人` : '',
+    `大会ページ：${ev.url}`,
+  ].filter(Boolean).join('\n');
+  return {
+    id: 'd_' + ev.key,
+    dmpKey: ev.key,
+    type: 'event',
+    title: ev.name,
+    date: ev.date,
+    time: ev.reception || ev.start || '',   // 受付に間に合うように、受付開始の時刻で入れる
+    place: ev.address || ev.venue || '',
+    cost: ev.cost,
+    memo,
+    createdAt: Date.now(),
+  };
+}
+
+// サーバーに保存しているデータ（LINE通知用）にも大会を入れる。
+// seen：アプリが一度でも取り込んだ大会（アプリで消した大会をまた入れないため）
+export function mergeIntoItems(items, events, seen = []) {
+  const seenSet = new Set(seen);
+  const byKey = new Map(Object.values(events).map(e => [e.key, e]));
+  // 参加表明が取り消された大会は消す
+  let out = items.filter(i => !i.dmpKey || byKey.get(i.dmpKey)?.status !== 'gone');
+  const have = new Set(out.filter(i => i.dmpKey).map(i => i.dmpKey));
+  for (const ev of byKey.values()) {
+    if (ev.status !== 'entered' || have.has(ev.key) || seenSet.has(ev.key)) continue;
+    if (ev.date < jstToday()) continue;
+    out.push(eventToItem(ev));
+  }
+  return out;
+}
+export async function syncServerData(events) {
+  const data = await loadData();
+  const before = JSON.stringify(data.items || []);
+  data.items = mergeIntoItems(data.items || [], events, data.dmpSeen || []);
+  if (JSON.stringify(data.items) !== before) await saveData(data);
+}
+
+/* ---------- 1つの大会を調べる ---------- */
+// manual：アプリでURLを貼って追加した大会
+export async function checkEvent(state, key, manual = false) {
+  const html = await fetchHtml(eventUrl(key));
+  const ev = { ...(state.events[key] || {}), ...parseEvent(html, key) };
+  if (manual) ev.manual = true;
+  const entered = state.conf.handle ? hasEntrant(await fetchHtml(entryUrl(key)), state.conf.handle) : null;
+  if (entered === true) { ev.status = 'entered'; ev.confirmed = true; }
+  // 一覧で名前を一度見つけた大会から名前が消えたら「取り消し」
+  else if (entered === false) ev.status = ev.confirmed ? 'gone' : ev.manual ? 'entered' : 'not';
+  else ev.status = ev.manual ? 'entered' : (ev.status || 'not');
+  ev.checkedAt = Date.now();
+  state.checked[key] = Date.now();
+  return ev;
+}
+
+// 並べて少しずつ調べる（相手のサイトに負担をかけないよう同時に4件まで）
+async function pool(list, n, fn) {
+  const res = [];
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => {
+    while (i < list.length) { const k = i++; res[k] = await fn(list[k]).catch(e => ({ error: e.message })); }
+  }));
+  return res;
+}
+
+/* ---------- まとめて調べる（毎日の定期実行・アプリの「いま探す」） ---------- */
+const MAX_CHECKS = 80;   // 1回で参加表明者一覧を開く大会の数の上限
+export async function runScan(state) {
+  const { handle, prefs, days } = state.conf;
+  const report = { at: Date.now(), listed: 0, candidates: 0, checked: 0, found: 0, errors: 0, note: '' };
+  const today = jstToday(), until = jstToday(Math.min(Math.max(Number(days) || 21, 1), 60));
+
+  // 1) すでに見つけた大会・貼り付けた大会を確かめ直す（取り消しに気づくため）
+  const known = Object.values(state.events).filter(e => e.date >= today && (e.status === 'entered' || e.manual)).map(e => e.key);
+
+  // 2) 名前と地域が決まっていれば、大会日程から新しい大会を探す
+  let fresh = [];
+  if (handle && prefs.length) {
+    const list = parseSchedule(await fetchHtml(`${BASE}/schedule.asp`));
+    report.listed = list.length;
+    if (!list.length) report.note = '大会日程の一覧を読み取れませんでした（サイトの作りが変わったかもしれません）';
+    const prefOk = p => prefs.some(x => norm(p).startsWith(norm(x).replace(/[都府県]$/, '')));
+    fresh = list
+      .filter(x => x.date >= today && x.date <= until && prefOk(x.pref) && !known.includes(x.key))
+      .sort((a, b) => (state.checked[a.key] || 0) - (state.checked[b.key] || 0) || a.date.localeCompare(b.date))
+      .slice(0, Math.max(0, MAX_CHECKS - known.length))
+      .map(x => x.key);
+    report.candidates = fresh.length;
+  } else if (!handle) {
+    report.note = 'プレイヤー名が未設定なので、貼り付けた大会だけを確かめました';
+  }
+
+  const keys = [...known, ...fresh];
+  const results = await pool(keys, 4, k => checkEvent(state, k));
+  results.forEach((ev, idx) => {
+    if (!ev || ev.error) { report.errors++; return; }
+    report.checked++;
+    const k = keys[idx];
+    if (ev.status === 'not' && !state.events[k]?.manual) { delete state.events[k]; return; }
+    state.events[k] = { ...state.events[k], ...ev };
+    if (ev.status === 'entered') report.found++;
+  });
+  state.lastRun = report;
+  return report;
+}
+
+// アプリに返す形
+export const publicState = s => ({
+  conf: s.conf,
+  events: Object.values(s.events).filter(e => e.date >= jstToday(-1)).sort((a, b) => a.date.localeCompare(b.date)),
+  items: Object.values(s.events).filter(e => e.status === 'entered' || e.status === 'gone').map(e => ({ ...eventToItem(e), dmpStatus: e.status })),
+  lastRun: s.lastRun,
+});

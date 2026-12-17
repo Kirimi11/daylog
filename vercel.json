@@ -1,5 +1,9 @@
 {
   "crons": [
-    { "path": "/api/morning", "schedule": "0 22 * * *" }
-  ]
+    { "path": "/api/morning", "schedule": "0 22 * * *" },
+    { "path": "/api/dmp", "schedule": "0 21 * * *" }
+  ],
+  "functions": {
+    "api/dmp.js": { "maxDuration": 60 }
+  }
 }

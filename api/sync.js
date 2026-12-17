@@ -1,5 +1,6 @@
 // アプリ ⇔ クラウド保存（LINE通知がデータを読めるようにする）
 import { loadData, saveData, isApp, json } from './_lib.js';
+import { loadState, mergeIntoItems } from './_dmp.js';
 
 export async function GET(request) {
   if (!isApp(request)) return json({ error: 'パスワードが違います' }, 401);
@@ -15,7 +16,14 @@ export async function POST(request) {
   try {
     const body = await request.json();
     if (!Array.isArray(body.items)) return json({ error: 'データの形式が違います' }, 400);
-    await saveData({ items: body.items, weatherPlace: String(body.weatherPlace || '').slice(0, 100), updatedAt: Date.now() });
+    // dmpSeen：アプリにもう取り込んだデュエマ大会（消した大会をまた足さないため）
+    const dmpSeen = (Array.isArray(body.dmpSeen) ? body.dmpSeen : []).map(String).slice(-500);
+    let items = body.items;
+    try {
+      // アプリがまだ受け取っていないデュエマ大会を、クラウド側の予定に残す
+      items = mergeIntoItems(items, (await loadState()).events, dmpSeen);
+    } catch { /* 大会の取り込みに失敗しても、同期は止めない */ }
+    await saveData({ items, weatherPlace: String(body.weatherPlace || '').slice(0, 100), dmpSeen, updatedAt: Date.now() });
     return json({ ok: true });
   } catch (e) {
     return json({ error: e.message }, 500);

@@ -415,6 +415,27 @@
       </div>
     </div>
 
+    <div class="card" id="dmpCard">
+      <div class="card-title"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>デュエマ大会（DMPランキング）</div>
+      <div class="hint" style="margin-top:0">参加表明した大会を、予定に自動で入れます。DMPランキングのパスワードは使いません。公開されている「参加表明者一覧」から、あなたのプレイヤー名を探します。使うには上の同期パスワードが必要です。</div>
+      <label for="dHandle">DMPランキングのプレイヤー名（参加表明者一覧に出る名前）</label>
+      <input id="dHandle" autocomplete="off" placeholder="例：ゆうた">
+      <div class="row">
+        <div><label for="dPrefs">探す地域（都道府県・複数はカンマ区切り）</label><input id="dPrefs" placeholder="例：東京都, 埼玉県"></div>
+        <div><label for="dDays">何日先まで</label><input id="dDays" inputmode="numeric" placeholder="21"></div>
+      </div>
+      <div class="actions">
+        <button class="btn gray" id="dSaveConf">この内容で保存</button>
+        <button class="btn gray" id="dScan">いま探す</button>
+      </div>
+      <label for="dUrl">大会ページのURLを貼って追加（すぐ入れたいとき・地域の外の大会）</label>
+      <input id="dUrl" inputmode="url" autocomplete="off" placeholder="https://www.dmp-ranking.com/event.asp?ShopID=…">
+      <div class="actions"><button class="btn gray" id="dAdd">追加</button></div>
+      <div id="dList"></div>
+      <div class="hint">毎朝6時ごろに自動で探します。参加表明を取り消した大会は、予定からも消えます。</div>
+      <div class="status" id="dStatus"></div>
+    </div>
+
     <div class="actions" style="margin-bottom:10px"><button class="btn" id="sSave" style="width:100%;justify-content:center;padding:14px">設定を保存</button></div>
     <div class="status" id="sStatus"></div>
   </div>
@@ -535,6 +556,7 @@ function normItem(o){
     travel: o.travel && typeof o.travel==='object' ? o.travel : null,
     done: !!o.done,
     tentative: !!o.tentative,      // 仮の予定（入るかもしれない）
+    ...(o.dmpKey ? {dmpKey: String(o.dmpKey)} : {}),   // デュエマ大会（DMPランキング）から取り込んだ予定
     createdAt: o.createdAt || Date.now()
   };
 }
@@ -1062,6 +1084,7 @@ function itemHTML(i, terms){
   const extra = [];
   if(i.type==='task' && i.time) extra.push(`<span class="badge tk">${esc(i.time)}</span>`);
   if(i.type==='task' && i.date && i.date < todayStr() && !i.done) extra.push(`<span class="badge tk">${md(i.date)}</span>`);
+  if(i.dmpKey) extra.push(`<span class="badge ev" title="DMPランキングから取り込んだ大会">DM</span>`);
   if(i.memo && !searching) extra.push(`<span class="memo-dot">📝</span>`);
   if(i.cost) extra.push(`<span class="cost">${yen(i.cost)}</span>`);
   if(i.work && i.time && i.end) extra.push(`<span class="earn">+${yen(shiftPay(i).pay)}</span>`);
@@ -1855,6 +1878,7 @@ function setPayModeUI(m){
 $('sPayMode').addEventListener('click', e => { const b = e.target.closest('button'); if(b) setPayModeUI(b.dataset.m); });
 function openSettings(){
   view = 'settings'; fillSettings(); render(); window.scrollTo(0,0);
+  dmpLoad();
 }
 $('sSave').addEventListener('click', () => {
   settings.geminiKey = $('sKey').value.trim();
@@ -1917,7 +1941,7 @@ async function pushSync(){
     const r = await fetch('/api/sync', {
       method:'POST',
       headers:{'Content-Type':'application/json','x-app-secret':settings.syncSecret},
-      body: JSON.stringify({items, weatherPlace: settings.weatherPlace || settings.home || ''})
+      body: JSON.stringify({items, weatherPlace: settings.weatherPlace || settings.home || '', dmpSeen: settings.dmpSeen || []})
     });
     const j = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.error || ('HTTP '+r.status));
@@ -1927,6 +1951,94 @@ async function pushSync(){
     $('syncStatus').textContent = '☁ 同期できませんでした：' + err.message;
   }
 }
+
+
+/* ========= デュエマ大会（DMPランキング）の取り込み ========= */
+// サーバー（/api/dmp）が見つけた大会を、この端末の予定に入れる。
+// dmpSeen：一度入れた大会。消した大会をまた入れないために覚えておく
+async function dmpApi(method, body){
+  const r = await fetch('/api/dmp', {
+    method, headers: {'Content-Type':'application/json','x-app-secret':settings.syncSecret},
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const j = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(j.error || ('HTTP '+r.status));
+  return j;
+}
+function dmpMerge(list){
+  const seen = new Set(settings.dmpSeen || []);
+  const t = todayStr();
+  let added = 0, removed = 0, changedSeen = false;
+  for(const d of list || []){
+    if(!d.dmpKey) continue;
+    if(d.dmpStatus === 'gone'){
+      const n = items.length;
+      items = items.filter(i => i.dmpKey !== d.dmpKey);
+      removed += n - items.length;
+      if(seen.delete(d.dmpKey)) changedSeen = true;   // また参加表明したら入れ直せるように
+      continue;
+    }
+    if(d.dmpStatus !== 'entered') continue;
+    const have = items.some(i => i.dmpKey === d.dmpKey);
+    if(!have && !seen.has(d.dmpKey) && d.date >= t){ items.push(normItem(d)); added++; }
+    if(!seen.has(d.dmpKey)){ seen.add(d.dmpKey); changedSeen = true; }
+  }
+  if(changedSeen){ settings.dmpSeen = [...seen].slice(-500); saveSettings(); }
+  if(added || removed){ saveItems(); render(); toast(`デュエマ大会：${added ? added+'件追加' : ''}${added && removed ? '・' : ''}${removed ? removed+'件取り消し' : ''}`); }
+  return {added, removed};
+}
+let dmpLastPull = 0;
+async function dmpPull(force){
+  if(!settings.syncSecret) return null;
+  if(!force && Date.now() - dmpLastPull < 5*60*1000) return null;   // 5分に1回まで
+  dmpLastPull = Date.now();
+  try{ const j = await dmpApi('GET'); dmpMerge(j.items); return j; }
+  catch(e){ return null; }
+}
+function dmpShow(j){
+  if(!j) return;
+  const c = j.conf || {};
+  if(document.activeElement?.closest?.('#dmpCard') == null){
+    $('dHandle').value = c.handle || '';
+    $('dPrefs').value = (c.prefs || []).join(', ');
+    $('dDays').value = c.days || '';
+  }
+  const evs = (j.events || []).filter(e => e.status === 'entered' || e.status === 'gone' || e.manual);
+  $('dList').innerHTML = evs.length ? evs.map(e => `<div class="hint" style="display:flex;gap:8px;align-items:center">
+      <span style="flex:1">${e.date ? md(e.date) : ''} ${esc(e.name || '大会')}${e.status==='gone' ? '（取り消し）' : e.status==='not' ? '（名前なし）' : ''}</span>
+      ${e.manual ? `<button class="btn ghost" data-dmprm="${esc(e.key)}" style="padding:4px 10px">外す</button>` : ''}
+    </div>`).join('') : '';
+  const r = j.lastRun || j.report;
+  if(r){
+    const d = new Date(r.at);
+    $('dStatus').textContent = `最後に探した時刻 ${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}：${r.checked}件の大会を確認、参加表明 ${r.found}件${r.errors ? `、読めなかった大会 ${r.errors}件` : ''}${r.note ? '。' + r.note : ''}`;
+  }
+}
+async function dmpLoad(){
+  if(!settings.syncSecret){ $('dStatus').textContent = '同期パスワードを入れて保存すると使えます'; return; }
+  const j = await dmpPull(true);
+  if(j) dmpShow(j); else $('dStatus').textContent = '読み込めませんでした（同期パスワードやサーバーの設定を確認してください）';
+}
+async function dmpAction(body, busy){
+  if(!settings.syncSecret){ $('dStatus').textContent = '同期パスワードを入れて保存してください'; return; }
+  $('dStatus').textContent = busy;
+  try{ const j = await dmpApi('POST', body); dmpMerge(j.items); dmpShow(j); return j; }
+  catch(e){ $('dStatus').textContent = '失敗しました：' + e.message; }
+}
+$('dSaveConf').addEventListener('click', async () => {
+  const j = await dmpAction({action:'settings', handle:$('dHandle').value, prefs:$('dPrefs').value, days:$('dDays').value}, '保存しています…');
+  if(j) toast('大会の設定を保存しました');
+});
+$('dScan').addEventListener('click', () => dmpAction({action:'scan'}, '大会を探しています…（1分ほどかかることがあります）'));
+$('dAdd').addEventListener('click', async () => {
+  const url = $('dUrl').value.trim(); if(!url) return;
+  const j = await dmpAction({action:'add', url}, '大会ページを読んでいます…');
+  if(j){ $('dUrl').value = ''; toast('大会を追加しました'); }
+});
+$('dList').addEventListener('click', e => {
+  const b = e.target.closest('[data-dmprm]'); if(!b) return;
+  dmpAction({action:'remove', key:b.dataset.dmprm}, '外しています…');
+});
 
 /* ========= 右上：期限が近いタスクの流れる表示 ========= */
 const TICKER_DAYS = 7;   // 何日先までの期限を流すか
@@ -2085,8 +2197,9 @@ if(!settings.home && !settings.homeAsked) $('welcome').classList.remove('hidden'
 
 if(view==='cal') selDate = todayStr();
 render();
+dmpPull();
 // 日付が変わったら表示を更新
-document.addEventListener('visibilitychange', () => { if(!document.hidden) render(); });
+document.addEventListener('visibilitychange', () => { if(!document.hidden){ render(); dmpPull(); } });
 </script>
 </body>
 </html>
