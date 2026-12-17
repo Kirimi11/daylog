@@ -74,6 +74,7 @@ function dayBlock(items, ds, label) {
   if (!evs.length && !tks.length) lines.push('　予定なし');
   evs.forEach(e => {
     lines.push(`・${e.time || '終日'} ${e.tentative ? '（仮）' : ''}${e.title}${yenText(e.cost)}`);
+    if (e.dmpClose) lines.push(`　受付：${e.time ? e.time + '〜' : ''}${e.dmpClose}まで`);
     if (e.place) {
       const lv = leaveTime(e);
       const mins = e.travel?.status === 'ok' && e.travel.minutes ? ` 約${e.travel.minutes}分` : '';

@@ -200,6 +200,7 @@
   .earn-box b{color:var(--good);font-size:18px;margin-left:6px}
   .earn-box span{display:block;font-size:12px;color:var(--sub);margin-top:2px}
   .badge.work{background:var(--tk-soft);color:var(--tk);text-align:center;line-height:1.25}
+  .badge.dmp{text-align:center;line-height:1.25}
   .badge small{font-size:11px;font-weight:600}
   .next-pay{margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)}
   .np-head{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;font-weight:700}
@@ -572,6 +573,7 @@ function normItem(o){
     done: !!o.done,
     tentative: !!o.tentative,      // 仮の予定（入るかもしれない）
     ...(o.dmpKey ? {dmpKey: String(o.dmpKey)} : {}),   // デュエマ大会（DMPランキング）から取り込んだ予定
+    ...(/^\d{2}:\d{2}$/.test(o.dmpClose||'') ? {dmpClose: o.dmpClose} : {}),   // 大会の受付終了時刻
     gcalId: o.gcalId ? String(o.gcalId) : '',            // Googleカレンダーの予定のID
     gcalEnd: /^\d{2}:\d{2}$/.test(o.gcalEnd||'') ? o.gcalEnd : '',   // Googleの予定の終了時刻
     createdAt: o.createdAt || Date.now()
@@ -1097,7 +1099,7 @@ function itemHTML(i, terms){
   const isOpen = openId===i.id;
   const lead = i.type==='task'
     ? `<button class="check ${i.done?'done':''}" data-act="toggle" data-id="${i.id}" aria-label="完了">${i.done?'✓':''}</button>`
-    : `<span class="badge ev ${i.work?'work':''}">${i.time ? esc(i.time) + (i.work && i.end ? '<br><small>〜' + esc(i.end) + '</small>' : '') : '終日'}</span>`;
+    : `<span class="badge ev ${i.work?'work':''}${i.dmpClose?' dmp':''}">${i.time ? esc(i.time) + (i.work && i.end ? '<br><small>〜' + esc(i.end) + '</small>' : '') + (i.dmpClose ? '<br><small>〜' + esc(i.dmpClose) + '受付</small>' : '') : '終日'}</span>`;
   const extra = [];
   if(i.type==='task' && i.time) extra.push(`<span class="badge tk">${esc(i.time)}</span>`);
   if(i.type==='task' && i.date && i.date < todayStr() && !i.done) extra.push(`<span class="badge tk">${md(i.date)}</span>`);
@@ -2105,7 +2107,7 @@ async function dmpApi(method, body){
 function dmpMerge(list){
   const seen = new Set(settings.dmpSeen || []);
   const t = todayStr();
-  let added = 0, removed = 0, changedSeen = false;
+  let added = 0, removed = 0, updated = 0, changedSeen = false;
   const newItems = [];
   for(const d of list || []){
     if(!d.dmpKey) continue;
@@ -2119,10 +2121,13 @@ function dmpMerge(list){
     }
     if(d.dmpStatus !== 'entered') continue;
     const have = items.some(i => i.dmpKey === d.dmpKey);
+    // 前に入れた大会にも受付終了を入れる（ほかの欄は自分で直したかもしれないので触らない）
+    items.forEach(i => { if(i.dmpKey === d.dmpKey && d.dmpClose && i.dmpClose !== d.dmpClose){ i.dmpClose = d.dmpClose; updated++; } });
     if(!have && !seen.has(d.dmpKey) && d.date >= t){ const ni = normItem(d); items.push(ni); newItems.push(ni); added++; }
     if(!seen.has(d.dmpKey)){ seen.add(d.dmpKey); changedSeen = true; }
   }
   if(changedSeen){ settings.dmpSeen = [...seen].slice(-500); saveSettings(); }
+  if(updated && !added && !removed){ saveItems(); render(); }
   if(added || removed){ saveItems(); render(); if(newItems.length) gcalAddNew(newItems); toast(`デュエマ大会：${added ? added+'件追加' : ''}${added && removed ? '・' : ''}${removed ? removed+'件取り消し' : ''}`); }
   return {added, removed};
 }

@@ -111,6 +111,17 @@ export function parseEvent(html, key) {
   const reception = hm(pick(/受付開始時刻\s*[:：]\s*(\d{1,2}:\d{2})/));
   const start = hm(pick(/大会開始時刻\s*[:：]\s*(\d{1,2}:\d{2})/));
   const endTime = hm(pick(/終了予定時[刻間]\s*[:：]?\s*(\d{1,2}:\d{2})/));
+  // 受付終了：決まった欄はないので、主催者のスケジュール欄の書き方から探す。
+  // 「受付終了 13:20」「受付締切：13:20」→「受付… 13:05～13:25」の順。なければ大会開始時刻
+  const toMin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+  let receptionEnd = hm(pick(/受付\s*(?:終了|締め?切り?|〆切?|しめきり)[^\n\d]{0,12}(\d{1,2}:\d{2})/));
+  if (!receptionEnd) {
+    const rm = all.match(/受付[^\n]{0,30}?(\d{1,2}:\d{2})\s*[～〜~\-－ー]\s*(\d{1,2}:\d{2})/);
+    if (rm) receptionEnd = hm(rm[2]);
+  }
+  if (receptionEnd && reception && toMin(receptionEnd) <= toMin(reception)) receptionEnd = '';
+  const receptionEndGuess = !receptionEnd && !!start;
+  if (!receptionEnd) receptionEnd = start;
   const feeText = pick(/参加費\s*[:：]\s*([^\n]+)/);
   const cost = /無料/.test(feeText) ? 0 : (Number((feeText.match(/[\d,]+/) || [''])[0].replace(/,/g, '')) || null);
   const venue = pick(/会場\s*[:：]\s*([^\n]+)/);
@@ -128,7 +139,7 @@ export function parseEvent(html, key) {
   }
   return {
     key, url: eventUrl(key), name: name || 'デュエマ大会', date,
-    reception, start, endTime, cost, venue, address, format, capacity,
+    reception, receptionEnd, receptionEndGuess, start, endTime, cost, venue, address, format, capacity,
   };
 }
 
@@ -166,7 +177,7 @@ export function parseSchedule(html) {
 export function eventToItem(ev) {
   const memo = [
     ev.venue ? `会場：${ev.venue}` : '',
-    ev.reception ? `受付 ${ev.reception}〜` : '',
+    ev.reception ? `受付 ${ev.reception}〜${ev.receptionEnd || ''}${ev.receptionEndGuess ? '（大会開始まで）' : ''}` : '',
     ev.start ? `大会開始 ${ev.start}` : '',
     ev.endTime ? `終了予定 ${ev.endTime}` : '',
     ev.format ? `フォーマット：${ev.format}` : '',
@@ -180,6 +191,7 @@ export function eventToItem(ev) {
     title: ev.name,
     date: ev.date,
     time: ev.reception || ev.start || '',   // 受付に間に合うように、受付開始の時刻で入れる
+    dmpClose: ev.receptionEnd || '',          // 受付終了（予定の一覧とLINEに出す）
     place: ev.address || ev.venue || '',
     cost: ev.cost,
     memo,
@@ -194,6 +206,11 @@ export function mergeIntoItems(items, events, seen = []) {
   const byKey = new Map(Object.values(events).map(e => [e.key, e]));
   // 参加表明が取り消された大会は消す
   let out = items.filter(i => !i.dmpKey || byKey.get(i.dmpKey)?.status !== 'gone');
+  // 前に入れた大会にも受付終了を入れる（ほかの欄は、自分で直したかもしれないので触らない）
+  out = out.map(i => {
+    const ev = i.dmpKey && byKey.get(i.dmpKey);
+    return ev?.receptionEnd && i.dmpClose !== ev.receptionEnd ? { ...i, dmpClose: ev.receptionEnd } : i;
+  });
   const have = new Set(out.filter(i => i.dmpKey).map(i => i.dmpKey));
   for (const ev of byKey.values()) {
     if (ev.status !== 'entered' || have.has(ev.key) || seenSet.has(ev.key)) continue;
