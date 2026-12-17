@@ -163,7 +163,7 @@ export function parseSchedule(html) {
     if (!m) continue;
     const key = eventKey(m[1], m[2], m[3]);
     if (seen.has(key)) continue;
-    const cells = row.split(/<t[dh][\s>]/i).slice(1).map(c => htmlLines('<x>' + c).join(' '));
+    const cells = row.split(/<t[dh][\s>]/i).slice(1).map(cellText);
     const di = cells.findIndex(c => /^\d{2,4}\/\d{1,2}\/\d{1,2}$/.test(c));
     if (di < 0) continue;
     const [y, mo, d] = cells[di].split('/').map(Number);
@@ -172,6 +172,137 @@ export function parseSchedule(html) {
     out.push({ key, date, pref: cells[di + 1] || '', name: cells[di + 2] || '' });
   }
   return out;
+}
+
+// 表のマス1つぶんの文字。大会名は1文字ずつ別のタグに入っているので、つなげて読む
+function cellText(c) {
+  const t = String(c).split(/<\/t[dh]>/i)[0]
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/(div|p)>/gi, ' ')
+    .replace(/<[^>]+>/g, '');
+  return norm(decodeEntities(t));
+}
+
+/* ---------- 大会格（CS・超CS・GP・エリア・日本一）で絞った一覧 ---------- */
+// 大会日程ページの検索フォームの「大会格」を選んで送ると、その種類の大会だけが一覧に出る。
+// 検索条件はサイト側のセッション（クッキー）に覚えられる。
+export const GRADES = ['CS', '超CS', 'GP', 'エリア', '日本一'];
+const GRADE_NAME_RE = /CS|ＣＳ|ｃｓ|GP|ＧＰ|グランプリ|エリア|日本一/i;   // フォームが使えなかったときの予備（大会名で判断）
+
+const attr = (tag, name) => {
+  const m = String(tag).match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'));
+  return m ? decodeEntities(m[1] ?? m[2] ?? m[3] ?? '') : null;
+};
+export function parseSearchForm(html) {
+  const forms = String(html).match(/<form\b[\s\S]*?<\/form>/gi) || [];
+  for (const f of forms) {
+    const selects = [...f.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/gi)];
+    const grade = selects.find(m => /超\s*CS/i.test(norm(m[2].replace(/<[^>]+>/g, ' '))));
+    if (!grade) continue;
+    const fields = [];
+    for (const [tag] of f.matchAll(/<input\b[^>]*>/gi)) {
+      const name = attr(tag, 'name'); if (!name) continue;
+      const type = (attr(tag, 'type') || 'text').toLowerCase();
+      if (['button', 'image', 'reset', 'file'].includes(type)) continue;
+      if ((type === 'checkbox' || type === 'radio') && !/\bchecked\b/i.test(tag)) continue;
+      fields.push({ name, value: attr(tag, 'value') ?? (type === 'checkbox' ? 'on' : ''), submit: type === 'submit' });
+    }
+    for (const m of f.matchAll(/<textarea\b([^>]*)>([\s\S]*?)<\/textarea>/gi)) {
+      const name = attr(m[1], 'name'); if (name) fields.push({ name, value: decodeEntities(m[2]) });
+    }
+    let gradeName = null; const gradeValues = {};
+    for (const m of selects) {
+      const name = attr(m[1], 'name'); if (!name) continue;
+      const opts = [...m[2].matchAll(/<option\b([^>]*)>([^<]*)/gi)].map(o => ({ value: attr(o[1], 'value') ?? norm(decodeEntities(o[2])), label: norm(decodeEntities(o[2])), selected: /\bselected\b/i.test(o[1]) }));
+      if (m === grade) { gradeName = name; opts.forEach(o => { gradeValues[o.label] = o.value; }); }
+      const sel = opts.find(o => o.selected) || opts[0];
+      fields.push({ name, value: sel ? sel.value : '' });
+    }
+    // 「検索」ボタンがJavaScriptで隠し欄に値を入れてから送る作りなら、それも真似する
+    for (const [tag] of f.matchAll(/<(?:input|button)\b[^>]*>/gi)) {
+      const label = attr(tag, 'value') || '';
+      const onclick = attr(tag, 'onclick') || '';
+      if (!/検索/.test(label + onclick) || /リセット|reset|clear/i.test(label + onclick)) continue;
+      for (const m of onclick.matchAll(/\.?(\w+)\.value\s*=\s*['"]([^'"]*)['"]/g)) {
+        const fld = fields.find(x => x.name === m[1]); if (fld) fld.value = m[2]; else fields.push({ name: m[1], value: m[2] });
+      }
+    }
+    // 送信ボタンは「検索」のものだけを残す
+    const subs = fields.filter(x => x.submit);
+    const keep = subs.find(x => /検索/.test(x.value)) || subs[0];
+    const out = fields.filter(x => !x.submit || x === keep);
+    const formTag = f.match(/<form\b[^>]*>/i)[0];
+    return { action: attr(formTag, 'action') || 'schedule.asp', method: (attr(formTag, 'method') || 'get').toLowerCase(), fields: out, gradeName, gradeValues };
+  }
+  return null;
+}
+
+// Shift_JISでURLの形にする（サイトはShift_JIS）
+let SJIS = null;
+function sjisMap() {
+  if (SJIS) return SJIS;
+  SJIS = new Map();
+  const dec = new TextDecoder('shift_jis');
+  for (let a = 0x81; a <= 0xfc; a++) {
+    if (a > 0x9f && a < 0xe0) continue;
+    for (let b = 0x40; b <= 0xfc; b++) {
+      if (b === 0x7f) continue;
+      const ch = dec.decode(new Uint8Array([a, b]));
+      if (ch.length === 1 && ch !== '\uFFFD' && !SJIS.has(ch)) SJIS.set(ch, [a, b]);
+    }
+  }
+  for (let c = 0xa1; c <= 0xdf; c++) SJIS.set(dec.decode(new Uint8Array([c])), [c]);
+  return SJIS;
+}
+export function sjisEncode(str) {
+  let out = '';
+  for (const ch of String(str)) {
+    const c = ch.codePointAt(0);
+    if (c < 0x80) out += /[A-Za-z0-9*\-._]/.test(ch) ? ch : ch === ' ' ? '+' : '%' + c.toString(16).toUpperCase().padStart(2, '0');
+    else for (const b of (sjisMap().get(ch) || [0x3f])) out += '%' + b.toString(16).toUpperCase().padStart(2, '0');
+  }
+  return out;
+}
+
+// クッキーを覚えながら開く
+async function fetchJar(jar, url, opts = {}) {
+  const headers = { 'User-Agent': UA, 'Accept-Language': 'ja', ...(opts.headers || {}) };
+  if (jar.size) headers.Cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
+  const r = await fetch(url, { ...opts, headers, redirect: 'follow' });
+  const sc = typeof r.headers.getSetCookie === 'function' ? r.headers.getSetCookie() : (r.headers.get('set-cookie') ? [r.headers.get('set-cookie')] : []);
+  for (const c of sc) { const m = String(c).match(/^\s*([^=;\s]+)=([^;]*)/); if (m) jar.set(m[1], m[2]); }
+  if (!r.ok) throw new Error(`DMPランキングを開けませんでした（HTTP ${r.status}）`);
+  return decodeBody(new Uint8Array(await r.arrayBuffer()), r.headers.get('content-type') || '');
+}
+
+// CS・超CS・GP・エリア・日本一の大会を集める。{ list, grades:{CS:件数,...}, how:'form'|'name' }
+export async function fetchGradedSchedule() {
+  const jar = new Map();
+  const first = await fetchJar(jar, `${BASE}/schedule.asp`);
+  const all = parseSchedule(first);
+  const form = parseSearchForm(first);
+  const byName = () => ({ list: all.filter(x => GRADE_NAME_RE.test(x.name)), grades: {}, how: 'name', total: all.length });
+  if (!form || !form.gradeName || !GRADES.every(g => form.gradeValues[g] != null)) return byName();
+  const action = new URL(form.action, `${BASE}/schedule.asp`).href;
+  const grades = {}, seen = new Map(), sets = [];
+  for (const g of GRADES) {
+    const body = form.fields.map(f => `${sjisEncode(f.name)}=${sjisEncode(f.name === form.gradeName ? form.gradeValues[g] : f.value)}`).join('&');
+    let html;
+    if (form.method === 'post') html = await fetchJar(jar, action, { method: 'POST', body, headers: { 'Content-Type': 'application/x-www-form-urlencoded', Referer: `${BASE}/schedule.asp` } });
+    else html = await fetchJar(jar, `${action}${action.includes('?') ? '&' : '?'}${body}`);
+    let rows = parseSchedule(html);
+    // 検索結果が空なら、覚えた条件で一覧を開き直す
+    if (!rows.length) {
+      const again = parseSchedule(await fetchJar(jar, `${BASE}/schedule.asp`));
+      if (again.map(x => x.key).join(',') !== all.map(x => x.key).join(',')) rows = again;
+    }
+    grades[g] = rows.length;
+    sets.push(rows.map(x => x.key).join(','));
+    for (const x of rows) if (!seen.has(x.key)) seen.set(x.key, { ...x, grade: g });
+  }
+  // 種類ごとに結果が変わらない（絞り込みが効いていない）ときは、大会名で判断する
+  if (new Set(sets).size === 1 && sets[0] === all.map(x => x.key).join(',')) return byName();
+  return { list: [...seen.values()], grades, how: 'form', total: all.length };
 }
 
 /* ---------- DayLogの予定にする ---------- */
@@ -283,9 +414,13 @@ export async function runScan(state) {
   // 2) 名前が決まっていれば、全国の大会日程から新しい大会を探す
   let fresh = [], prefOf = {}, dateOf = {};
   if (handle) {
-    const list = parseSchedule(await fetchHtml(`${BASE}/schedule.asp`));
+    const got = await fetchGradedSchedule();
+    const list = got.list;
     report.listed = list.length;
-    if (!list.length) report.note = '大会日程の一覧を読み取れませんでした（サイトの作りが変わったかもしれません）';
+    report.grades = got.grades;
+    report.how = got.how;
+    if (!got.total) report.note = '大会日程の一覧を読み取れませんでした（サイトの作りが変わったかもしれません）';
+    else if (got.how === 'name') report.note = '大会格で絞り込めなかったので、大会名にCS・GP・エリア・日本一が入っている大会を確かめました';
     // 前に参加した地域とリモート大会を先に確かめる
     const usual = a => (state.areas[a] || 0) > 0 || /リモート/.test(a);
     const due = list
