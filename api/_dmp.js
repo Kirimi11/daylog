@@ -271,6 +271,7 @@ const recheckAfter = (date, today) => {
 };
 const areaOf = pref => norm(pref).split(' ')[0].replace(/[都府県]$/, '');
 export async function runScan(state) {
+  state.areas ||= {}; state.events ||= {}; state.checked ||= {};
   const { handle } = state.conf;
   const started = Date.now();
   const report = { at: started, listed: 0, candidates: 0, checked: 0, found: 0, errors: 0, until: '', later: 0, note: '' };
