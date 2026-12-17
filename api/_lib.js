@@ -256,3 +256,200 @@ export async function weatherAdviceText(place, fromHour, toHour) {
     return '';
   }
 }
+
+/* ---------- Googleカレンダー（予定の読み込み・書き込み） ---------- */
+// VercelにGOOGLE_CLIENT_IDとGOOGLE_CLIENT_SECRETを入れると使えるようになります。
+// つないだときのトークンはUpstash Redisに保存します（コードやGitHubには残しません）。
+const GCAL_TOKEN_KEY = 'gcal:token';
+const GCAL_ACCESS_KEY = 'gcal:access';
+const GCAL_API = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+export const GCAL_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+
+export const kv = {
+  get: k => redis(['GET', k]),
+  set: (k, v, sec) => redis(sec ? ['SET', k, v, 'EX', String(sec)] : ['SET', k, v]),
+  del: k => redis(['DEL', k]),
+};
+export const gcalConfigured = () => !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+export async function gcalConnected() {
+  if (!gcalConfigured()) return false;
+  return !!(await kv.get(GCAL_TOKEN_KEY));
+}
+
+// GoogleのOAuthのトークン取得（コード→トークン、リフレッシュ）
+export async function googleToken(params) {
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: process.env.GOOGLE_CLIENT_ID,
+      client_secret: process.env.GOOGLE_CLIENT_SECRET,
+      ...params,
+    }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const e = new Error(j.error_description || j.error || `HTTP ${r.status}`);
+    e.code = j.error;
+    throw e;
+  }
+  return j;
+}
+export async function gcalSaveToken(tok) {
+  const old = await kv.get(GCAL_TOKEN_KEY);
+  const refresh = tok.refresh_token || (old && JSON.parse(old).refresh_token);
+  if (!refresh) throw new Error('Googleから更新用のトークンが届きませんでした。もう一度つないでください');
+  await kv.set(GCAL_TOKEN_KEY, JSON.stringify({ refresh_token: refresh, savedAt: Date.now() }));
+  if (tok.access_token) await kv.set(GCAL_ACCESS_KEY, tok.access_token, Math.max(60, (tok.expires_in || 3600) - 120));
+  else await kv.del(GCAL_ACCESS_KEY);
+}
+export async function gcalDisconnect() {
+  const raw = await kv.get(GCAL_TOKEN_KEY);
+  if (raw) {
+    try {
+      await fetch('https://oauth2.googleapis.com/revoke', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ token: JSON.parse(raw).refresh_token }),
+      });
+    } catch (e) { /* 取り消せなくても保存は消す */ }
+  }
+  await kv.del(GCAL_TOKEN_KEY);
+  await kv.del(GCAL_ACCESS_KEY);
+}
+async function gcalAccessToken() {
+  const cached = await kv.get(GCAL_ACCESS_KEY);
+  if (cached) return cached;
+  const raw = await kv.get(GCAL_TOKEN_KEY);
+  if (!raw) throw new Error('Googleカレンダーにつながっていません');
+  try {
+    const tok = await googleToken({ refresh_token: JSON.parse(raw).refresh_token, grant_type: 'refresh_token' });
+    await kv.set(GCAL_ACCESS_KEY, tok.access_token, Math.max(60, (tok.expires_in || 3600) - 120));
+    return tok.access_token;
+  } catch (e) {
+    if (e.code === 'invalid_grant') {
+      await kv.del(GCAL_TOKEN_KEY);
+      throw new Error('Googleとの接続が切れました。設定からもう一度つないでください');
+    }
+    throw new Error('Google：' + e.message);
+  }
+}
+async function gcalFetch(path, opts = {}) {
+  const token = await gcalAccessToken();
+  const r = await fetch(GCAL_API + path, {
+    ...opts,
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+  });
+  if (r.status === 204) return null;
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const e = new Error('Google：' + (j.error?.message || `HTTP ${r.status}`));
+    e.status = r.status;
+    throw e;
+  }
+  return j;
+}
+
+const nextDay = ds => new Date(Date.parse(ds + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10);
+const jstParts = iso => {
+  const s = new Date(Date.parse(iso) + 9 * 3600e3).toISOString();
+  return { date: s.slice(0, 10), time: s.slice(11, 16) };
+};
+// GoogleのメモはHTMLのことがあるので、文字だけにする
+const plainText = s => String(s || '')
+  .replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li)>/gi, '\n').replace(/<[^>]+>/g, '')
+  .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+  .trim();
+
+// Googleの予定 → DayLogの予定
+export function gcalToItem(ev) {
+  const allDay = !!ev.start?.date;
+  const s = allDay ? { date: ev.start.date, time: '' } : jstParts(ev.start.dateTime);
+  const e = !allDay && ev.end?.dateTime ? jstParts(ev.end.dateTime) : null;
+  return {
+    id: 'g_' + ev.id,
+    gcalId: ev.id,
+    type: 'event',
+    title: ev.summary || '(無題)',
+    date: s.date,
+    time: s.time,
+    gcalEnd: e && e.date === s.date ? e.time : '',
+    place: ev.location || '',
+    memo: plainText(ev.description),
+    createdAt: Date.parse(ev.created) || Date.now(),
+  };
+}
+
+// DayLogの予定 → Googleの予定
+export function itemToGcal(i) {
+  const body = { summary: i.title || '(無題)', location: i.place || '', description: i.memo || '' };
+  if (i.time) {
+    // バイトは終了時刻どおり（夜をまたいでもOK）。それ以外は、終了時刻が開始より後のときだけ使い、なければ1時間
+    let end = i.work && i.end ? i.end : (i.gcalEnd && i.gcalEnd > i.time ? i.gcalEnd : '');
+    if (!end) {
+      const [h, m] = i.time.split(':').map(Number);
+      const x = (h * 60 + m + 60) % 1440;
+      end = `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`;
+    }
+    const endDate = end <= i.time ? nextDay(i.date) : i.date;
+    body.start = { dateTime: `${i.date}T${i.time}:00+09:00`, timeZone: 'Asia/Tokyo' };
+    body.end = { dateTime: `${endDate}T${end}:00+09:00`, timeZone: 'Asia/Tokyo' };
+  } else {
+    body.start = { date: i.date };
+    body.end = { date: nextDay(i.date) };
+  }
+  return body;
+}
+
+// from〜to（日本時間の日付）の予定を読む
+export async function gcalList(from, to) {
+  const out = [];
+  let pageToken = '';
+  do {
+    const p = new URLSearchParams({
+      timeMin: `${from}T00:00:00+09:00`, timeMax: `${nextDay(to)}T00:00:00+09:00`,
+      singleEvents: 'true', orderBy: 'startTime', maxResults: '250', timeZone: 'Asia/Tokyo',
+    });
+    if (pageToken) p.set('pageToken', pageToken);
+    const j = await gcalFetch('?' + p);
+    (j.items || []).filter(ev => ev.status !== 'cancelled' && ev.start).forEach(ev => out.push(gcalToItem(ev)));
+    pageToken = j.nextPageToken || '';
+  } while (pageToken && out.length < 2000);
+  return out;
+}
+export async function gcalInsert(item) {
+  return (await gcalFetch('', { method: 'POST', body: JSON.stringify(itemToGcal(item)) })).id;
+}
+export async function gcalUpdate(gcalId, item) {
+  await gcalFetch('/' + encodeURIComponent(gcalId), { method: 'PATCH', body: JSON.stringify(itemToGcal(item)) });
+}
+export async function gcalDelete(gcalId) {
+  try {
+    await gcalFetch('/' + encodeURIComponent(gcalId), { method: 'DELETE' });
+  } catch (e) {
+    if (e.status !== 404 && e.status !== 410) throw e; // もう消えていればOK
+  }
+}
+
+// DayLogの予定に、from〜toのGoogleの予定を混ぜる（同じ予定は1つにまとめ、DayLog側だけの情報は残す）
+export function mergeGcal(items, gItems, from, to) {
+  const old = new Map(items.filter(i => i.gcalId).map(i => [i.gcalId, i]));
+  const ids = new Set(gItems.map(g => g.gcalId));
+  const kept = items.filter(i => !i.gcalId || (!ids.has(i.gcalId) && (!i.date || i.date < from || i.date > to)));
+  const fresh = gItems.map(g => {
+    const o = old.get(g.gcalId);
+    return o ? { ...o, ...g, id: o.id, createdAt: o.createdAt } : g;
+  });
+  return [...kept, ...fresh];
+}
+
+// LINE通知用：つながっていればGoogleの予定も混ぜる。失敗してもDayLogの予定だけで続ける
+export async function withGcal(items, from, to) {
+  try {
+    if (!(await gcalConnected())) return items;
+    return mergeGcal(items, await gcalList(from, to), from, to);
+  } catch (e) {
+    console.error('gcal', e.message);
+    return items;
+  }
+}

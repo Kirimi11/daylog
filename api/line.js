@@ -1,6 +1,6 @@
 // LINEから「今日」などと送ると返事をする（Reply APIなので無料枠を消費しない）
 import crypto from 'node:crypto';
-import { loadData, textToday, textTomorrow, textWeek, textTasks, lineReply, safeEqual } from './_lib.js';
+import { loadData, textToday, textTomorrow, textWeek, textTasks, lineReply, safeEqual, withGcal, jstDate } from './_lib.js';
 
 const HELP = [
   '使えることば',
@@ -34,7 +34,8 @@ export async function POST(request) {
         await lineReply(ev.replyToken, 'このアカウントは個人用です。');
         continue;
       }
-      const { items = [] } = await loadData();
+      const data = await loadData();
+      const items = await withGcal(data.items || [], jstDate(), jstDate(6));  // Googleカレンダーの予定も入れる
       let reply;
       if (/今日|きょう/.test(text)) reply = textToday(items);
       else if (/明日|あした/.test(text)) reply = textTomorrow(items);
