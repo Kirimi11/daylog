@@ -35,6 +35,7 @@ export async function loadState() {
     checked: s.checked || {},
     areas: s.areas || {},
     lastRun: s.lastRun || null,
+    listCache: s.listCache || null,
   };
 }
 export async function saveState(s) {
@@ -82,8 +83,9 @@ export function keyFromUrl(text) {
 }
 
 /* ---------- ページを読む（文字コードはShift_JISのことがあるので見分ける） ---------- */
+const TIMEOUT = 10 * 1000;   // 1ページを待つ長さ（止まったページで全体が時間切れにならないように）
 export async function fetchHtml(url) {
-  const r = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'ja' }, redirect: 'follow' });
+  const r = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'ja' }, redirect: 'follow', signal: AbortSignal.timeout(TIMEOUT) });
   if (!r.ok) throw new Error(`DMPランキングを開けませんでした（HTTP ${r.status}）`);
   const buf = new Uint8Array(await r.arrayBuffer());
   return decodeBody(buf, r.headers.get('content-type') || '');
@@ -268,7 +270,7 @@ export function sjisEncode(str) {
 async function fetchJar(jar, url, opts = {}) {
   const headers = { 'User-Agent': UA, 'Accept-Language': 'ja', ...(opts.headers || {}) };
   if (jar.size) headers.Cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
-  const r = await fetch(url, { ...opts, headers, redirect: 'follow' });
+  const r = await fetch(url, { ...opts, headers, redirect: 'follow', signal: AbortSignal.timeout(opts.timeout || TIMEOUT) });
   const sc = typeof r.headers.getSetCookie === 'function' ? r.headers.getSetCookie() : (r.headers.get('set-cookie') ? [r.headers.get('set-cookie')] : []);
   for (const c of sc) { const m = String(c).match(/^\s*([^=;\s]+)=([^;]*)/); if (m) jar.set(m[1], m[2]); }
   if (!r.ok) throw new Error(`DMPランキングを開けませんでした（HTTP ${r.status}）`);
@@ -277,32 +279,51 @@ async function fetchJar(jar, url, opts = {}) {
 
 // CS・超CS・GP・エリア・日本一の大会を集める。{ list, grades:{CS:件数,...}, how:'form'|'name' }
 export async function fetchGradedSchedule() {
-  const jar = new Map();
-  const first = await fetchJar(jar, `${BASE}/schedule.asp`);
+  const first = await fetchJar(new Map(), `${BASE}/schedule.asp`, { timeout: 15000 });
   const all = parseSchedule(first);
+  const allSig = all.map(x => x.key).join(',');
   const form = parseSearchForm(first);
   const byName = () => ({ list: all.filter(x => GRADE_NAME_RE.test(x.name)), grades: {}, how: 'name', total: all.length });
   if (!form || !form.gradeName || !GRADES.every(g => form.gradeValues[g] != null)) return byName();
   const action = new URL(form.action, `${BASE}/schedule.asp`).href;
-  const grades = {}, seen = new Map(), sets = [];
-  for (const g of GRADES) {
+  // 5種類を同時に調べる（1種類ずつ別のセッションで。待ち時間を短くするため）
+  const one = async g => {
+    const jar = new Map();
     const body = form.fields.map(f => `${sjisEncode(f.name)}=${sjisEncode(f.name === form.gradeName ? form.gradeValues[g] : f.value)}`).join('&');
-    let html;
-    if (form.method === 'post') html = await fetchJar(jar, action, { method: 'POST', body, headers: { 'Content-Type': 'application/x-www-form-urlencoded', Referer: `${BASE}/schedule.asp` } });
-    else html = await fetchJar(jar, `${action}${action.includes('?') ? '&' : '?'}${body}`);
+    const html = form.method === 'post'
+      ? await fetchJar(jar, action, { method: 'POST', body, timeout: 15000, headers: { 'Content-Type': 'application/x-www-form-urlencoded', Referer: `${BASE}/schedule.asp` } })
+      : await fetchJar(jar, `${action}${action.includes('?') ? '&' : '?'}${body}`, { timeout: 15000 });
     let rows = parseSchedule(html);
     // 検索結果が空なら、覚えた条件で一覧を開き直す
-    if (!rows.length) {
-      const again = parseSchedule(await fetchJar(jar, `${BASE}/schedule.asp`));
-      if (again.map(x => x.key).join(',') !== all.map(x => x.key).join(',')) rows = again;
+    if (!rows.length && jar.size) {
+      const again = parseSchedule(await fetchJar(jar, `${BASE}/schedule.asp`, { timeout: 15000 }));
+      if (again.map(x => x.key).join(',') !== allSig) rows = again;
     }
-    grades[g] = rows.length;
+    return rows;
+  };
+  const res = await Promise.all(GRADES.map(g => one(g).catch(() => null)));
+  if (res.every(r => r === null)) return byName();
+  const grades = {}, seen = new Map(), sets = [];
+  GRADES.forEach((g, i) => {
+    const rows = res[i];
+    grades[g] = rows ? rows.length : null;
+    if (!rows) return;
     sets.push(rows.map(x => x.key).join(','));
     for (const x of rows) if (!seen.has(x.key)) seen.set(x.key, { ...x, grade: g });
-  }
+  });
   // 種類ごとに結果が変わらない（絞り込みが効いていない）ときは、大会名で判断する
-  if (new Set(sets).size === 1 && sets[0] === all.map(x => x.key).join(',')) return byName();
+  if (sets.length > 1 && new Set(sets).size === 1 && sets[0] === allSig) return byName();
   return { list: [...seen.values()], grades, how: 'form', total: all.length };
+}
+
+// 一覧は6時間とっておき、「いま探す」で毎回取り直さない
+const LIST_TTL = 6 * 3600e3;
+async function gradedList(state, fresh) {
+  const c = state.listCache;
+  if (!fresh && c && Date.now() - c.at < LIST_TTL && c.list?.length) return { ...c, cached: true };
+  const got = await fetchGradedSchedule();
+  state.listCache = { at: Date.now(), how: got.how, grades: got.grades, total: got.total, list: got.list.map(({ key, date, pref }) => ({ key, date, pref })) };
+  return got;
 }
 
 /* ---------- DayLogの予定にする ---------- */
@@ -394,14 +415,14 @@ async function pool(list, n, fn, deadline = Infinity) {
 /* ---------- まとめて調べる（毎日の定期実行・アプリの「いま探す」） ---------- */
 // 全国の大会から探す。何日先まで見るかは決めず、時間が許す分だけ近い日の大会から順に確かめる。
 // 前に確かめた大会は、日が近いほどこまめに、遠いほど間を空けて確かめ直す
-const TIME_BUDGET = 45 * 1000;   // 1回の実行で大会を確かめる時間（Vercelの上限60秒より短く）
+const TIME_BUDGET = 38 * 1000;   // 新しく確かめ始めるのはここまで（1ページ最大10秒待つので、Vercelの上限60秒に収まる）
 const MAX_CHECKS = 400;          // 念のための上限
 const recheckAfter = (date, today) => {
   const d = Math.round((new Date(date) - new Date(today)) / 864e5);
   return (d <= 3 ? 20 : d <= 7 ? 44 : d <= 14 ? 70 : 165) * 3600e3;
 };
 const areaOf = pref => norm(pref).split(' ')[0].replace(/[都府県]$/, '');
-export async function runScan(state) {
+export async function runScan(state, { fresh: refreshList = true } = {}) {
   state.areas ||= {}; state.events ||= {}; state.checked ||= {};
   const { handle } = state.conf;
   const started = Date.now();
@@ -414,7 +435,7 @@ export async function runScan(state) {
   // 2) 名前が決まっていれば、全国の大会日程から新しい大会を探す
   let fresh = [], prefOf = {}, dateOf = {};
   if (handle) {
-    const got = await fetchGradedSchedule();
+    const got = await gradedList(state, refreshList);
     const list = got.list;
     report.listed = list.length;
     report.grades = got.grades;

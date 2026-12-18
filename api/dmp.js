@@ -63,7 +63,7 @@ export async function POST(request) {
     }
 
     if (body.action === 'scan') {
-      const report = await runScan(state);
+      const report = await runScan(state, { fresh: false });   // 大会の一覧は朝に取ったものを使う（6時間以内なら）
       await saveState(state);
       await syncServerData(state.events);
       return json({ ok: true, report, ...publicState(state) });

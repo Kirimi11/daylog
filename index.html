@@ -2156,18 +2156,30 @@ async function dmpLoad(){
   if(!settings.syncSecret){ $('dStatus').textContent = '同期パスワードを入れて保存すると使えます'; return; }
   const j = await dmpPull(true);
   if(j) dmpShow(j); else $('dStatus').textContent = '読み込めませんでした（同期パスワードやサーバーの設定を確認してください）';
+  return j;
 }
 async function dmpAction(body, busy){
   if(!settings.syncSecret){ $('dStatus').textContent = '同期パスワードを入れて保存してください'; return; }
   $('dStatus').textContent = busy;
   try{ const j = await dmpApi('POST', body); dmpMerge(j.items); dmpShow(j); return j; }
-  catch(e){ $('dStatus').textContent = '失敗しました：' + e.message; }
+  catch(e){
+    // 通信が途中で切れた（画面を閉じた・電波が弱いなど）。サーバー側では続いていることがあるので、少し待って結果を読み直す
+    if(e instanceof TypeError){
+      $('dStatus').textContent = '通信が途中で切れました。結果を読み直しています…';
+      await new Promise(r => setTimeout(r, 15000));
+      const j = await dmpLoad();
+      if(j && j.lastRun) return;
+      $('dStatus').textContent = '通信が途中で切れました。少しあとに、もう一度この画面を開いてください';
+      return;
+    }
+    $('dStatus').textContent = '失敗しました：' + e.message;
+  }
 }
 $('dSaveConf').addEventListener('click', async () => {
   const j = await dmpAction({action:'settings', handle:$('dHandle').value}, '保存しています…');
   if(j) toast('大会の設定を保存しました');
 });
-$('dScan').addEventListener('click', () => dmpAction({action:'scan'}, '大会を探しています…（1分ほどかかることがあります）'));
+$('dScan').addEventListener('click', () => dmpAction({action:'scan'}, '大会を探しています…（1分ほどかかります。画面を開いたままにしてください）'));
 $('dAdd').addEventListener('click', async () => {
   const url = $('dUrl').value.trim(); if(!url) return;
   const j = await dmpAction({action:'add', url}, '大会ページを読んでいます…');
