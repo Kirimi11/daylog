@@ -3,8 +3,10 @@
 //
 // しくみ：
 //  - DMPランキングのパスワードは使いません（保存もしません）
-//  - 大会ページと「参加表明者一覧」は誰でも見られる公開ページなので、そこだけを読みます
-//  - 自分のプレイヤー名（ハンドルネーム）が参加表明者一覧にある大会を、DayLogの予定にします
+//  - 参加表明した大会のページ（URL）をアプリに貼ると、その大会ページだけを読んで予定にします
+//  - 取り消しの確認は、アプリのボタンを押したときに、追加した大会の「参加表明者一覧」だけを見ます
+//  - サイトのrobots.txtが自動の巡回を認めていないので、決まった時刻に全国の大会を巡回することはしません
+//    （下の runScan は前の作りの名残で、今はどこからも呼びません）
 import { loadData, saveData } from './_lib.js';
 
 const BASE = 'https://www.dmp-ranking.com';
@@ -532,6 +534,35 @@ export async function runScan(state, { fresh: refreshList = true } = {}) {
     report.total = inRange.length;
     report.done = inRange.filter(x => Date.now() - (state.checked[x.key] || 0) < recheckAfter()).length;
   }
+  state.lastRun = report;
+  return report;
+}
+
+/* ---------- 追加した大会だけを確かめ直す（アプリの「表明を確かめ直す」） ---------- */
+// 名前が参加表明者一覧から消えていたら「取り消し」にして、予定から外す。
+// 相手のサイトに負担をかけないよう、同時に2件まで・40秒まで
+export async function recheckKnown(state) {
+  state.events ||= {}; state.checked ||= {};
+  const started = Date.now();
+  const today = jstToday();
+  const report = { at: started, mode: 'recheck', checked: 0, gone: 0, errors: 0, later: 0, note: '' };
+  if (!state.conf.handle) {
+    report.note = 'プレイヤー名が未設定なので、取り消しは確かめられませんでした';
+    state.lastRun = report;
+    return report;
+  }
+  const keys = Object.values(state.events)
+    .filter(e => e.date >= today && (e.status === 'entered' || e.manual))
+    .map(e => e.key);
+  const results = await pool(keys, 2, k => checkEvent(state, k), started + TIME_BUDGET);
+  keys.forEach((k, i) => {
+    const ev = results[i];
+    if (ev === undefined) { report.later++; return; }
+    if (!ev || ev.error) { report.errors++; return; }
+    report.checked++;
+    if (ev.status === 'gone' && state.events[k]?.status !== 'gone') report.gone++;
+    state.events[k] = { ...state.events[k], ...ev };
+  });
   state.lastRun = report;
   return report;
 }

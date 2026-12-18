@@ -433,18 +433,22 @@
 
     <div class="card" id="dmpCard">
       <div class="card-title"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>デュエマ大会（DMPランキング）</div>
-      <div class="hint" style="margin-top:0">参加表明した大会を、予定に自動で入れます。DMPランキングのパスワードは使いません。公開されている「参加表明者一覧」から、あなたのプレイヤー名を探します。使うには上の同期パスワードが必要です。</div>
-      <label for="dHandle">DMPランキングのプレイヤー名（参加表明者一覧に出る名前）</label>
+      <div class="hint" style="margin-top:0">参加表明した大会のページを貼ると、その大会を予定に入れます。参加費・会場・受付の時刻も入ります。DMPランキングのパスワードは使いません。使うには上の同期パスワードが必要です。</div>
+      <label for="dUrl">参加表明した大会のページ（URL）</label>
+      <input id="dUrl" inputmode="url" autocomplete="off" placeholder="https://www.dmp-ranking.com/event.asp?ShopID=…">
+      <div class="actions">
+        <button class="btn gray" id="dPaste">コピーしたリンクを貼って追加</button>
+        <button class="btn gray" id="dAdd">追加</button>
+      </div>
+      <div class="hint">DMPランキングで参加表明したら、その大会のページで共有ボタンから「コピー」を選び、ここで「コピーしたリンクを貼って追加」を押してください。</div>
+      <label for="dHandle">プレイヤー名（参加表明者一覧に出る名前。取り消しの確認に使います）</label>
       <input id="dHandle" autocomplete="off" placeholder="例：ゆうた">
       <div class="actions">
         <button class="btn gray" id="dSaveConf">この内容で保存</button>
-        <button class="btn gray" id="dScan">いま探す</button>
+        <button class="btn gray" id="dRecheck">表明を確かめ直す</button>
       </div>
-      <label for="dUrl">大会ページのURLを貼って追加（すぐ入れたいとき）</label>
-      <input id="dUrl" inputmode="url" autocomplete="off" placeholder="https://www.dmp-ranking.com/event.asp?ShopID=…">
-      <div class="actions"><button class="btn gray" id="dAdd">追加</button></div>
       <div id="dList"></div>
-      <div class="hint">プレイヤー名は一度入れると保存され、次からは入った状態で開きます。毎朝6時台に、全国のCS・超CS・GP・エリア・日本一の大会を1か月先まで全部確かめます（店舗大会などは対象外です）。参加表明が増えていたら予定に入れ、取り消した大会は予定から消します。「いま探す」はその続きを、関東などランキングに出ている地方の大会から先に確かめます。</div>
+      <div class="hint">「表明を確かめ直す」を押すと、追加した大会の参加表明者一覧だけを見て、取り消した大会を予定から消します。DMPランキングは自動の巡回を認めていないので、決まった時刻に自動で探すことはしません。</div>
       <div class="status" id="dStatus"></div>
     </div>
 
@@ -2152,12 +2156,13 @@ function dmpShow(j){
       <span style="flex:1">${e.date ? md(e.date) : ''} ${esc(e.name || '大会')}${e.status==='gone' ? '（取り消し）' : e.status==='not' ? '（名前なし）' : ''}</span>
       ${e.manual ? `<button class="btn ghost" data-dmprm="${esc(e.key)}" style="padding:4px 10px">外す</button>` : ''}
     </div>`).join('') : '';
-  const r = j.lastRun || j.report;
-  if(r){
+  const r = j.report || j.lastRun;
+  if(r && r.mode === 'recheck'){
     const d = new Date(r.at);
-    const entered = (j.events || []).filter(e => e.status === 'entered').length;
-    const cover = r.total ? `（1か月先までの対象${r.total}件のうち、きょう${r.done}件を確認済み${r.done < r.total ? '。残りは次の確認で見ます' : ''}）` : r.later ? `（残り${r.later}件は次に回します）` : '（対象の大会をすべて確認）';
-    $('dStatus').textContent = `最後に探した時刻 ${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}：${r.checked}件の大会を確認${r.home ? `（${r.home}の大会を先に）` : ''}${cover}、参加表明している大会 ${entered}件${r.errors ? `、読めなかった大会 ${r.errors}件` : ''}${r.note ? '。' + r.note : ''}`;
+    $('dStatus').textContent = `最後に確かめた時刻 ${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}：追加した大会 ${r.checked}件を確認${r.gone ? `、取り消し ${r.gone}件を予定から消しました` : '、取り消しはありません'}${r.later ? `（残り${r.later}件は、もう一度押すと確かめます）` : ''}${r.errors ? `、読めなかった大会 ${r.errors}件` : ''}${r.note ? '。' + r.note : ''}`;
+  } else {
+    const n = (j.events || []).filter(e => e.status === 'entered').length;
+    $('dStatus').textContent = n ? `追加した大会 ${n}件` : '';
   }
 }
 let dmpHandleSending = false;
@@ -2205,17 +2210,41 @@ $('dSaveConf').addEventListener('click', async () => {
 });
 // 入力欄から離れたら自動で保存する（保存ボタンを押し忘れても次から入っているように）
 $('dHandle').addEventListener('change', () => dmpSaveHandle(true));
-// 「いま探す」は、欄に入っている名前でそのまま探す
-$('dScan').addEventListener('click', () => {
+// 「表明を確かめ直す」は、欄に入っている名前でそのまま確かめる
+$('dRecheck').addEventListener('click', () => {
   const h = $('dHandle').value.trim();
   if(h){ settings.dmpHandle = h; saveSettings(); }
-  dmpAction({action:'scan', ...(h ? {handle:h} : {})}, '大会を探しています…（1分ほどかかります。画面を開いたままにしてください）');
+  dmpAction({action:'recheck', ...(h ? {handle:h} : {})}, '追加した大会を確かめています…');
 });
-$('dAdd').addEventListener('click', async () => {
-  const url = $('dUrl').value.trim(); if(!url) return;
+async function dmpAddUrl(url){
   const j = await dmpAction({action:'add', url}, '大会ページを読んでいます…');
-  if(j){ $('dUrl').value = ''; toast('大会を追加しました'); }
+  if(j){ $('dUrl').value = ''; const e = (j.events || []).find(x => x.key === j.added); toast(e ? `${md(e.date)} ${e.name} を予定に入れました` : '大会を予定に入れました'); }
+  return j;
+}
+$('dAdd').addEventListener('click', () => {
+  const url = $('dUrl').value.trim(); if(!url) return;
+  dmpAddUrl(url);
 });
+// コピーしたリンクを読み取って、そのまま追加する
+$('dPaste').addEventListener('click', async () => {
+  let text = '';
+  try{ text = (await navigator.clipboard.readText()).trim(); }
+  catch(e){ $('dStatus').textContent = 'コピーした内容を読めませんでした。上の欄に長押しで貼り付けて「追加」を押してください'; $('dUrl').focus(); return; }
+  if(!/dmp-ranking\.com/i.test(text)){ $('dStatus').textContent = 'コピーした内容がDMPランキングの大会ページではありませんでした'; return; }
+  $('dUrl').value = text;
+  dmpAddUrl(text);
+});
+// ほかのアプリから共有されて開いたとき（?dmpUrl=… など）は、その大会を追加する
+async function dmpFromShare(){
+  const p = new URLSearchParams(location.search);
+  const text = [p.get('dmpUrl'), p.get('dmpText'), p.get('dmpTitle')].filter(Boolean).join(' ');
+  if(!text) return;
+  history.replaceState(null, '', location.pathname + location.hash);
+  if(!/dmp-ranking\.com/i.test(text)){ toast('共有された内容がDMPランキングの大会ページではありませんでした', 3000, true); return; }
+  if(!settings.syncSecret){ toast('設定で同期パスワードを入れると、大会を追加できます', 3000, true); return; }
+  const j = await dmpAddUrl(text);
+  if(!j) toast($('dStatus').textContent || '大会を追加できませんでした', 4000, true);
+}
 $('dList').addEventListener('click', e => {
   const b = e.target.closest('[data-dmprm]'); if(!b) return;
   dmpAction({action:'remove', key:b.dataset.dmprm}, '外しています…');
@@ -2382,6 +2411,7 @@ render();
 document.addEventListener('visibilitychange', () => { if(!document.hidden){ render(); gcalPull(); dmpPull(); } });
 gcalPull();
 dmpPull();
+dmpFromShare();
 </script>
 </body>
 </html>
