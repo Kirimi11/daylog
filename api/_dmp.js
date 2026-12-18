@@ -36,7 +36,15 @@ export async function loadState() {
     areas: s.areas || {},
     lastRun: s.lastRun || null,
     listCache: s.listCache || null,
+    home: s.home || null,
   };
+}
+// 同時に2つの確認が動いて、結果を上書きし合わないようにする（75秒で自然に外れる）
+export async function takeLock() {
+  return (await redis(['SET', 'dmp:lock', String(Date.now()), 'NX', 'EX', '75'])) === 'OK';
+}
+export async function releaseLock() {
+  await redis(['DEL', 'dmp:lock']).catch(() => {});
 }
 export async function saveState(s) {
   // 終わった大会は14日たったら消す
@@ -415,12 +423,11 @@ async function pool(list, n, fn, deadline = Infinity) {
 /* ---------- まとめて調べる（毎日の定期実行・アプリの「いま探す」） ---------- */
 // 全国の大会から探す。何日先まで見るかは決めず、時間が許す分だけ近い日の大会から順に確かめる。
 // 前に確かめた大会は、日が近いほどこまめに、遠いほど間を空けて確かめ直す
-const TIME_BUDGET = 38 * 1000;   // 新しく確かめ始めるのはここまで（1ページ最大10秒待つので、Vercelの上限60秒に収まる）
-const MAX_CHECKS = 400;          // 念のための上限
-const recheckAfter = (date, today) => {
-  const d = Math.round((new Date(date) - new Date(today)) / 864e5);
-  return (d <= 3 ? 20 : d <= 7 ? 44 : d <= 14 ? 70 : 165) * 3600e3;
-};
+const TIME_BUDGET = 40 * 1000;   // 新しく確かめ始めるのはここまで（1ページ最大10秒待つので、Vercelの上限60秒に収まる）
+const MAX_CHECKS = 800;          // 念のための上限
+// 1か月先までの大会を、毎日1回ずつ確かめ直す（毎朝の数回の実行で全部回る）
+const DAYS_AHEAD = 31;
+const recheckAfter = () => 20 * 3600e3;
 const areaOf = pref => norm(pref).split(' ')[0].replace(/[都府県]$/, '');
 
 /* ---------- ランキングから、その人がふだん出ている地方を知る ---------- */
@@ -467,7 +474,7 @@ export async function runScan(state, { fresh: refreshList = true } = {}) {
   const { handle } = state.conf;
   const started = Date.now();
   const report = { at: started, listed: 0, candidates: 0, checked: 0, found: 0, errors: 0, until: '', later: 0, note: '' };
-  const today = jstToday(), until = jstToday(60);
+  const today = jstToday(), until = jstToday(DAYS_AHEAD);
 
   // 1) すでに見つけた大会・貼り付けた大会を確かめ直す（取り消しに気づくため）
   const known = Object.values(state.events).filter(e => e.date >= today && (e.status === 'entered' || e.manual)).map(e => e.key);
@@ -499,7 +506,7 @@ export async function runScan(state, { fresh: refreshList = true } = {}) {
   }
 
   const keys = [...known, ...fresh];
-  const results = await pool(keys, 6, k => checkEvent(state, k), started + TIME_BUDGET);
+  const results = await pool(keys, 8, k => checkEvent(state, k), started + TIME_BUDGET);
   for (let idx = 0; idx < keys.length; idx++) {
     const ev = results[idx];
     if (ev === undefined) { if (idx >= known.length) report.later++; continue; }   // 時間切れで次に回した
@@ -518,6 +525,12 @@ export async function runScan(state, { fresh: refreshList = true } = {}) {
   if (report.later) {
     report.until = fresh.filter((k, i) => results[known.length + i] !== undefined)
       .map(k => dateOf[k]).filter(Boolean).sort().pop() || '';
+  }
+  // 1か月分のうち、きょう確かめ終わった大会の数
+  if (handle && report.listed) {
+    const inRange = (state.listCache?.list || []).filter(x => x.date >= today && x.date <= until);
+    report.total = inRange.length;
+    report.done = inRange.filter(x => Date.now() - (state.checked[x.key] || 0) < recheckAfter()).length;
   }
   state.lastRun = report;
   return report;

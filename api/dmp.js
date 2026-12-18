@@ -9,7 +9,7 @@
 //        remove   { key }                 … 追加した大会を外す
 //        scan     { handle? }             … いますぐ探す（名前があれば保存してから）
 import { isApp, safeEqual, json } from './_lib.js';
-import { loadState, saveState, runScan, checkEvent, keyFromUrl, syncServerData, publicState, norm } from './_dmp.js';
+import { loadState, saveState, runScan, takeLock, releaseLock, checkEvent, keyFromUrl, syncServerData, publicState, norm } from './_dmp.js';
 
 function fromCron(request) {
   const cron = process.env.CRON_SECRET;
@@ -24,10 +24,15 @@ export async function GET(request) {
   try {
     const state = await loadState();
     if (!cron) return json({ ok: true, ...publicState(state) });
-    const report = await runScan(state);
-    await saveState(state);
-    await syncServerData(state.events);
-    return json({ ok: true, report });
+    // 毎朝6時台に何回か呼ばれる。前の回の続きから、1か月分の大会を順に確かめる
+    if (!(await takeLock())) return json({ ok: true, skipped: 'ほかの確認が動いています' });
+    try {
+      const s2 = await loadState();   // 鍵を取ってから読み直す
+      const report = await runScan(s2, { fresh: false });   // 大会の一覧は6時間以内なら取り直さない
+      await saveState(s2);
+      await syncServerData(s2.events);
+      return json({ ok: true, report });
+    } finally { await releaseLock(); }
   } catch (e) {
     return json({ error: e.message }, 500);
   }
@@ -63,6 +68,8 @@ export async function POST(request) {
     }
 
     if (body.action === 'scan') {
+      if (!(await takeLock())) return json({ error: 'いま毎朝の確認が動いています。1分ほどしてから、もう一度押してください' }, 409);
+      try {
       // 欄に入っている名前でそのまま探す（保存し忘れても大丈夫なように）
       const h = norm(body.handle || '').slice(0, 50);
       if (h && h !== state.conf.handle) state.conf = { ...state.conf, handle: h };
@@ -70,6 +77,7 @@ export async function POST(request) {
       await saveState(state);
       await syncServerData(state.events);
       return json({ ok: true, report, ...publicState(state) });
+      } finally { await releaseLock(); }
     }
 
     return json({ error: '不明な操作です' }, 400);

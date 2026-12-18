@@ -444,7 +444,7 @@
       <input id="dUrl" inputmode="url" autocomplete="off" placeholder="https://www.dmp-ranking.com/event.asp?ShopID=…">
       <div class="actions"><button class="btn gray" id="dAdd">追加</button></div>
       <div id="dList"></div>
-      <div class="hint">プレイヤー名は一度入れると保存され、次からは入った状態で開きます。名前を入れるだけで、全国のCS・超CS・GP・エリア・日本一の大会から毎朝6時ごろに自動で探します（店舗大会などは対象外です）。リモート大会、前に参加した地域、ランキングに出ている地方（関東など）の大会を先に、あとは近い日の大会から順に確かめます。参加表明を取り消した大会は、予定からも消えます。</div>
+      <div class="hint">プレイヤー名は一度入れると保存され、次からは入った状態で開きます。毎朝6時台に、全国のCS・超CS・GP・エリア・日本一の大会を1か月先まで全部確かめます（店舗大会などは対象外です）。参加表明が増えていたら予定に入れ、取り消した大会は予定から消します。「いま探す」はその続きを、関東などランキングに出ている地方の大会から先に確かめます。</div>
       <div class="status" id="dStatus"></div>
     </div>
 
@@ -2155,7 +2155,9 @@ function dmpShow(j){
   const r = j.lastRun || j.report;
   if(r){
     const d = new Date(r.at);
-    $('dStatus').textContent = `最後に探した時刻 ${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}：${r.checked}件の大会を確認${r.home ? `（${r.home}の大会を先に）` : ''}${r.later ? `（ほかの地域は${r.until ? md(r.until) + 'の大会まで' : 'まだ'}。残り${r.later}件は次に回します）` : '（対象の大会をすべて確認）'}、参加表明 ${r.found}件${r.errors ? `、読めなかった大会 ${r.errors}件` : ''}${r.note ? '。' + r.note : ''}`;
+    const entered = (j.events || []).filter(e => e.status === 'entered').length;
+    const cover = r.total ? `（1か月先までの対象${r.total}件のうち、きょう${r.done}件を確認済み${r.done < r.total ? '。残りは次の確認で見ます' : ''}）` : r.later ? `（残り${r.later}件は次に回します）` : '（対象の大会をすべて確認）';
+    $('dStatus').textContent = `最後に探した時刻 ${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}：${r.checked}件の大会を確認${r.home ? `（${r.home}の大会を先に）` : ''}${cover}、参加表明している大会 ${entered}件${r.errors ? `、読めなかった大会 ${r.errors}件` : ''}${r.note ? '。' + r.note : ''}`;
   }
 }
 let dmpHandleSending = false;
