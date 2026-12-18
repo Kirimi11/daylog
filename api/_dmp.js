@@ -84,8 +84,8 @@ export function keyFromUrl(text) {
 
 /* ---------- ページを読む（文字コードはShift_JISのことがあるので見分ける） ---------- */
 const TIMEOUT = 10 * 1000;   // 1ページを待つ長さ（止まったページで全体が時間切れにならないように）
-export async function fetchHtml(url) {
-  const r = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'ja' }, redirect: 'follow', signal: AbortSignal.timeout(TIMEOUT) });
+export async function fetchHtml(url, timeout = TIMEOUT) {
+  const r = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'ja' }, redirect: 'follow', signal: AbortSignal.timeout(timeout) });
   if (!r.ok) throw new Error(`DMPランキングを開けませんでした（HTTP ${r.status}）`);
   const buf = new Uint8Array(await r.arrayBuffer());
   return decodeBody(buf, r.headers.get('content-type') || '');
@@ -422,6 +422,46 @@ const recheckAfter = (date, today) => {
   return (d <= 3 ? 20 : d <= 7 ? 44 : d <= 14 ? 70 : 165) * 3600e3;
 };
 const areaOf = pref => norm(pref).split(' ')[0].replace(/[都府県]$/, '');
+
+/* ---------- ランキングから、その人がふだん出ている地方を知る ---------- */
+// 全国ランキング（ranking.asp）の行は「399位 名前 3650pts 関東133位」の形。地方名から都道府県を決める
+const REGIONS = {
+  '北海道': ['北海道'],
+  '東北': ['青森', '岩手', '宮城', '秋田', '山形', '福島'],
+  '北関東甲信': ['茨城', '栃木', '群馬', '山梨', '長野', '新潟'],
+  '関東': ['東京', '神奈川', '千葉', '埼玉'],
+  '東海': ['愛知', '岐阜', '三重', '静岡'],
+  '北陸': ['新潟', '富山', '石川', '福井'],
+  '関西': ['大阪', '京都', '兵庫', '奈良', '和歌山', '滋賀'],
+  '中国四国': ['鳥取', '島根', '岡山', '広島', '山口', '徳島', '香川', '愛媛', '高知'],
+  '北九州': ['福岡', '佐賀', '長崎', '大分'],
+  '南九州沖縄': ['熊本', '宮崎', '鹿児島', '沖縄'],
+};
+const REGION_RE = new RegExp(`^(${Object.keys(REGIONS).join('|')})(?:エリア)?\\s*\\d+位$`);
+export function findRegion(html, handle) {
+  const h = norm(handle);
+  if (!h) return '';
+  const lines = htmlLines(html);
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i] !== h) continue;
+    for (let k = i + 1; k < lines.length && k <= i + 8; k++) {
+      const m = lines[k].match(REGION_RE);
+      if (m) return m[1];
+    }
+  }
+  return '';
+}
+async function homeRegion(state) {
+  const handle = state.conf.handle;
+  const h = state.home;
+  // 見つかったら7日、見つからなかったら1日とっておく
+  if (h && h.handle === handle && Date.now() - h.at < (h.region ? 7 : 1) * 864e5) return h.region;
+  let region = '';
+  try { region = findRegion(await fetchHtml(`${BASE}/ranking.asp`, 15 * 1000), handle); }
+  catch (e) { return h?.handle === handle ? h.region : ''; }
+  state.home = { handle, region, at: Date.now() };
+  return region;
+}
 export async function runScan(state, { fresh: refreshList = true } = {}) {
   state.areas ||= {}; state.events ||= {}; state.checked ||= {};
   const { handle } = state.conf;
@@ -435,7 +475,9 @@ export async function runScan(state, { fresh: refreshList = true } = {}) {
   // 2) 名前が決まっていれば、全国の大会日程から新しい大会を探す
   let fresh = [], prefOf = {}, dateOf = {};
   if (handle) {
-    const got = await gradedList(state, refreshList);
+    const [got, region] = await Promise.all([gradedList(state, refreshList), homeRegion(state)]);
+    const homePrefs = REGIONS[region] || [];
+    report.home = region;
     const list = got.list;
     report.listed = list.length;
     report.grades = got.grades;
@@ -447,16 +489,17 @@ export async function runScan(state, { fresh: refreshList = true } = {}) {
     const due = list
       .filter(x => x.date >= today && x.date <= until && !known.includes(x.key))
       .filter(x => Date.now() - (state.checked[x.key] || 0) >= recheckAfter(x.date, today))
-      .map(x => ({ ...x, first: usual(areaOf(x.pref)) || /リモート/.test(x.pref) ? 0 : 1 }))
+      // 0：前に参加した地域・リモート　1：ランキングに出ている地方　2：ほかの地域
+      .map(x => ({ ...x, first: usual(areaOf(x.pref)) || /リモート/.test(x.pref) ? 0 : homePrefs.includes(areaOf(x.pref)) ? 1 : 2 }))
       .sort((a, b) => a.first - b.first || a.date.localeCompare(b.date));
     fresh = due.slice(0, MAX_CHECKS).map(x => x.key);
-    due.forEach(x => { prefOf[x.key] = x.pref; dateOf[x.key] = x.first ? x.date : ''; });
+    due.forEach(x => { prefOf[x.key] = x.pref; dateOf[x.key] = x.first === 2 ? x.date : ''; });
   } else {
     report.note = 'プレイヤー名が未設定なので、貼り付けた大会だけを確かめました';
   }
 
   const keys = [...known, ...fresh];
-  const results = await pool(keys, 4, k => checkEvent(state, k), started + TIME_BUDGET);
+  const results = await pool(keys, 6, k => checkEvent(state, k), started + TIME_BUDGET);
   for (let idx = 0; idx < keys.length; idx++) {
     const ev = results[idx];
     if (ev === undefined) { if (idx >= known.length) report.later++; continue; }   // 時間切れで次に回した
