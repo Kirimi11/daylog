@@ -7,7 +7,7 @@
 //        settings { handle }              … プレイヤー名（全国の大会から探す）
 //        add      { url }                 … 大会ページのURLを貼って1件追加
 //        remove   { key }                 … 追加した大会を外す
-//        scan                             … いますぐ探す
+//        scan     { handle? }             … いますぐ探す（名前があれば保存してから）
 import { isApp, safeEqual, json } from './_lib.js';
 import { loadState, saveState, runScan, checkEvent, keyFromUrl, syncServerData, publicState, norm } from './_dmp.js';
 
@@ -63,6 +63,9 @@ export async function POST(request) {
     }
 
     if (body.action === 'scan') {
+      // 欄に入っている名前でそのまま探す（保存し忘れても大丈夫なように）
+      const h = norm(body.handle || '').slice(0, 50);
+      if (h && h !== state.conf.handle) state.conf = { ...state.conf, handle: h };
       const report = await runScan(state, { fresh: false });   // 大会の一覧は朝に取ったものを使う（6時間以内なら）
       await saveState(state);
       await syncServerData(state.events);
