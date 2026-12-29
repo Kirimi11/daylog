@@ -69,7 +69,7 @@ export function leaveTime(e) {
 /* ---------- LINEに送る文章を作る ---------- */
 function dayBlock(items, ds, label) {
   const evs = items.filter(i => i.type === 'event' && i.date === ds).sort(byTime);
-  const tks = items.filter(i => i.type === 'task' && !i.done && i.date === ds).sort(byTime);
+  const tks = items.filter(i => i.type === 'task' && !i.done && !i.urgent && i.date === ds).sort(byTime);
   const lines = [`【${label}${md(ds)}】`];
   if (!evs.length && !tks.length) lines.push('　予定なし');
   evs.forEach(e => {
@@ -81,33 +81,40 @@ function dayBlock(items, ds, label) {
       lines.push(`　場所：${e.place}${mins}${lv ? `（${lv}ごろ出発）` : ''}`);
     }
   });
-  tks.forEach(t => lines.push(`□ ${t.tentative ? '（仮）' : ''}${t.title}（${t.time ? t.time + 'まで' : '期限'}）${yenText(t.cost)}`));
+  tks.forEach(t => lines.push(`□ ${t.tentative ? '（仮）' : ''}${t.title}（${t.time ? t.time + (t.alert ? '・1時間前に知らせます' : 'まで') : '期限'}）${yenText(t.cost)}`));
   const total = [...evs, ...tks].reduce((a, i) => a + (i.tentative ? 0 : (Number(i.cost) || 0)), 0);
   if (total) lines.push(`費用合計 ${total.toLocaleString('ja-JP')}円`);
   return lines.join('\n');
 }
 function overdueBlock(items) {
   const t = jstDate();
-  const od = items.filter(i => i.type === 'task' && !i.done && i.date && i.date < t)
+  const od = items.filter(i => i.type === 'task' && !i.done && !i.urgent && i.date && i.date < t)
     .sort((a, b) => a.date.localeCompare(b.date));
   if (!od.length) return '';
   return '【期限切れ】\n' + od.map(i => `□ ${i.title}（${md(i.date)}）`).join('\n');
 }
 function noDateBlock(items) {
-  const nd = items.filter(i => i.type === 'task' && !i.done && !i.date);
+  const nd = items.filter(i => i.type === 'task' && !i.done && !i.urgent && !i.date);
   if (!nd.length) return '';
   return '【日付なしのタスク】\n' + nd.slice(0, 10).map(i => `□ ${i.title}`).join('\n') + (nd.length > 10 ? `\n…ほか${nd.length - 10}件` : '');
+}
+// 緊急のタスク（期限の近い順）。朝のまとめのいちばん上に出す
+function urgentBlock(items) {
+  const u = items.filter(i => i.type === 'task' && i.urgent && !i.done)
+    .sort((a, b) => ((a.date || '9999') + (a.time || '99')).localeCompare((b.date || '9999') + (b.time || '99')));
+  if (!u.length) return '';
+  return '【緊急】\n' + u.map(i => `■ ${i.title}${i.date ? `（${md(i.date)}${i.time ? ' ' + i.time : ''}まで）` : ''}`).join('\n');
 }
 const clip = s => (s.length > 4900 ? s.slice(0, 4900) + '\n…' : s);
 
 export function textToday(items) {
-  return clip([overdueBlock(items), dayBlock(items, jstDate(), '今日 '), noDateBlock(items)].filter(Boolean).join('\n\n'));
+  return clip([urgentBlock(items), overdueBlock(items), dayBlock(items, jstDate(), '今日 '), noDateBlock(items)].filter(Boolean).join('\n\n'));
 }
 export function textTomorrow(items) {
   return clip(dayBlock(items, jstDate(1), '明日 '));
 }
 export function textWeek(items) {
-  const blocks = [overdueBlock(items)];
+  const blocks = [urgentBlock(items), overdueBlock(items)];
   for (let i = 0; i < 7; i++) {
     const ds = jstDate(i);
     const has = items.some(x => x.date === ds && (x.type === 'event' || !x.done));
@@ -119,7 +126,7 @@ export function textTasks(items) {
   const open = items.filter(i => i.type === 'task' && !i.done)
     .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
   if (!open.length) return '未完了のタスクはありません';
-  return clip('【未完了のタスク】\n' + open.map(i => `□ ${i.title}${i.date ? `（${md(i.date)}）` : ''}`).join('\n'));
+  return clip('【未完了のタスク】\n' + open.map(i => `${i.urgent ? '■ 【緊急】' : '□ '}${i.title}${i.date ? `（${md(i.date)}）` : ''}`).join('\n'));
 }
 
 /* ---------- LINE Messaging API ---------- */

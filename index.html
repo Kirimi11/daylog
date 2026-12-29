@@ -217,6 +217,7 @@
   .hist-chip b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .hist-chip span{display:block;font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .hist-chip.on{border-color:var(--accent)}
+  .urgent-badge{display:inline-block;background:#d33;color:#fff;font-size:11px;font-weight:800;border-radius:6px;padding:1px 6px;margin-right:6px;vertical-align:1px}
   .quick{border:1.5px dashed var(--accent);border-radius:12px;padding:10px 12px 8px;margin-top:12px;background:var(--card)}
   .quick label{margin-top:0}
   .quick-sum{font-size:13px;color:var(--sub);margin-top:6px;min-height:18px}
@@ -568,6 +569,8 @@ function normItem(o){
     travel: o.travel && typeof o.travel==='object' ? o.travel : null,
     done: !!o.done,
     tentative: !!o.tentative,      // 仮の予定（入るかもしれない）
+    urgent: o.type==='task' && !!o.urgent,   // 緊急のタスク（LINEに1通届き、朝のまとめの先頭に出る）
+    alert: o.type==='task' && !!o.alert,     // 期限の時刻の1時間前にLINEで知らせる（予約投稿など）
     ...(o.dmpKey ? {dmpKey: String(o.dmpKey)} : {}),   // デュエマ大会（DMPランキング）から取り込んだ予定
     ...(/^\d{2}:\d{2}$/.test(o.dmpClose||'') ? {dmpClose: o.dmpClose} : {}),   // 大会の受付終了時刻
     gcalId: o.gcalId ? String(o.gcalId) : '',            // Googleカレンダーの予定のID
@@ -590,7 +593,7 @@ const tentCost = arr => arr.reduce((a,i) => a + (i.tentative ? (i.cost || 0) : 0
 const costTag = arr => { const c = sumCost(arr), tc = tentCost(arr); return (c ? ` · ${yen(c)}` : '') + (tc ? ` ＋仮${yen(tc)}` : ''); };
 // 絞り込み：すべて／予定／タスク／仮
 const matchFilter = i => filter==='all' || (filter==='tent' ? i.tentative : i.type===filter);
-const byTime = (a,b) => (a.time||'99:99').localeCompare(b.time||'99:99') || (a.type==='event'?-1:1);
+const byTime = (a,b) => (b.urgent?1:0) - (a.urgent?1:0) || (a.time||'99:99').localeCompare(b.time||'99:99') || (a.type==='event'?-1:1);
 
 /* ========= 表示 ========= */
 function render(){
@@ -1112,6 +1115,8 @@ function itemHTML(i, terms){
     titleHTML += `<div class="memo-line">📍 ${placeHTML}${travelShort(i)}</div>`;
   }
   if(i.tentative) titleHTML = `<span class="tent-badge">仮</span>` + titleHTML;
+  if(i.urgent && !i.done) titleHTML = `<span class="urgent-badge">緊急</span>` + titleHTML;
+  if(i.alert && i.time && !i.done) titleHTML += `<div class="memo-line">🔔 ${esc(i.time)}の1時間前にLINE</div>`;
   if(i.gcalId) titleHTML = `<span class="g-badge" title="Googleカレンダー">G</span>` + titleHTML;
   return `<div class="item ${i.done?'done':''} ${i.tentative?'tentative':''}">
     <div class="item-head" data-act="open" data-id="${i.id}">
@@ -1161,6 +1166,10 @@ function editorHTML(i, mode){
     <div class="place-fields ${kind==='task'?'hidden':''}">
       <label>場所（入れると移動方法を自動で調べます）</label>
       <input data-f="place" value="${esc(i.place||'')}" list="dlPlaces" autocomplete="off" placeholder="例：渋谷駅、〇〇歯科 新宿">
+    </div>
+    <div class="task-fields ${kind==='task'?'':'hidden'}">
+      <label class="check-line"><input type="checkbox" data-f="urgent" ${i.urgent?'checked':''}>緊急（LINEにすぐ1通送り、朝のまとめの先頭に出す）</label>
+      <label class="check-line"><input type="checkbox" data-f="alert" ${i.alert?'checked':''}>期限の時刻の1時間前にLINEで知らせる（予約投稿など）</label>
     </div>
     <label class="check-line"><input type="checkbox" data-f="tentative" ${i.tentative?'checked':''}>仮の予定（入るかもしれない）</label>
     <details class="more" ${moreOpen?'open':''}>
@@ -1218,6 +1227,7 @@ function setEdType(ed, v){
   ed.querySelectorAll('[data-qa="type"]').forEach(b => b.classList.toggle('on', b.dataset.v===v));
   ed.querySelector('.work-fields').classList.toggle('hidden', v!=='work');
   ed.querySelectorAll('.place-fields').forEach(x => x.classList.toggle('hidden', v==='task'));
+  ed.querySelector('.task-fields').classList.toggle('hidden', v!=='task');
   ed.querySelector('[data-datelabel]').textContent = v==='task' ? '期限' : '日付';
   ed.querySelector('[data-hist]').innerHTML = histHTML(v, ed.dataset.id);
   ed.querySelector('[data-tchips]').innerHTML = timeChipsHTML(ed.querySelector('[data-f="time"]').value, v);
@@ -1268,9 +1278,9 @@ document.addEventListener('input', e => {
   const kind = q.type || ed.querySelector('[data-f="type"]').value;
   if(q.type && q.type!==ed.querySelector('[data-f="type"]').value) setEdType(ed, q.type);
   setEdField(ed, 'title', q.title);
-  ['date','time','end','place','cost'].forEach(k => { if(q[k] !== undefined) setEdField(ed, k, q[k]); });
+  ['date','time','end','place','cost','urgent'].forEach(k => { if(q[k] !== undefined) setEdField(ed, k, q[k]); });
   setEdField(ed, 'tentative', q.tentative);
-  const bits = [q.date ? md(q.date) : '', q.time ? q.time + (q.end ? '〜' + q.end : '') : '', q.place ? '📍' + q.place : '', q.cost ? yen(q.cost) : '', q.tentative ? '仮' : ''].filter(Boolean);
+  const bits = [q.date ? md(q.date) : '', q.time ? q.time + (q.end ? '〜' + q.end : '') : '', q.place ? '📍' + q.place : '', q.cost ? yen(q.cost) : '', q.tentative ? '仮' : '', q.urgent ? '緊急' : ''].filter(Boolean);
   sum.innerHTML = `<b>${kind==='task'?'タスク':kind==='work'?'バイト':'予定'}</b> ${esc(q.title || '(タイトル)')}${bits.length ? ' · ' + esc(bits.join(' · ')) : ''}`;
 });
 
@@ -1326,7 +1336,9 @@ function parseQuick(raw){
   }
   // 仮・種類
   if(/(かも|仮|未定|たぶん|多分)/.test(t)){ out.tentative = true; t = t.replace(/(かもしれない|かも|\(仮\)|仮で|仮|未定|たぶん|多分)/g,' '); }
-  if(/(バイト|シフト|出勤)/.test(t)) out.type = 'work';
+  if(/(緊急|至急|急ぎ)/.test(t)){ out.urgent = true; out.type = 'task'; t = t.replace(/[【\[(]?(緊急|至急|急ぎ)[】\])]?[:：]?/g,' '); }
+  if(out.type){ /* 緊急ならタスク */ }
+  else if(/(バイト|シフト|出勤)/.test(t)) out.type = 'work';
   else if(/(までに|締め?切|〆切|期限|提出|やる$|する$)/.test(t.trim())){ out.type = 'task'; t = t.replace(/までに/,' '); }
   // 場所：「@渋谷」「渋谷で」「渋谷駅」など
   if((m = cut(/[@＠]\s*(\S+)/))) out.place = m[1];
@@ -1934,6 +1946,7 @@ $('sPull').addEventListener('click', async () => {
     if(!r.ok) throw new Error(j.error || r.status);
     items = (j.items||[]).map(normItem);
     localStorage.setItem(DATA_KEY, JSON.stringify(items));
+    settings.opsSeen = (j.ops||[]).map(o => o.opId).slice(-500); saveSettings();   // サーバーの一覧にもう入っている
     render(); $('sStatus').textContent = `${items.length}件読み込みました`;
   }catch(err){ $('sStatus').textContent = '読み込み失敗：'+err.message; }
 });
@@ -1961,7 +1974,7 @@ async function pushSync(){
     const r = await fetch('/api/sync', {
       method:'POST',
       headers:{'Content-Type':'application/json','x-app-secret':settings.syncSecret},
-      body: JSON.stringify({items, weatherPlace: settings.weatherPlace || settings.home || '', dmpSeen: settings.dmpSeen || []})
+      body: JSON.stringify({items, weatherPlace: settings.weatherPlace || settings.home || '', dmpSeen: settings.dmpSeen || [], opsSeen: settings.opsSeen || []})
     });
     const j = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.error || ('HTTP '+r.status));
@@ -2087,6 +2100,33 @@ $('gDisconnect').addEventListener('click', async () => {
   if(g==='ok'){ settings.gcalConnected = true; saveSettings(); setTimeout(() => { toast('Googleカレンダーとつながりました'); gcalPull(true); }, 300); }
   else setTimeout(() => toast('Googleとつなげませんでした（' + (q.get('reason')||'不明') + '）', 4000, true), 300);
 })();
+
+/* ========= 外から入ったタスク（Claudeのセッションなど）の取り込み ========= */
+// サーバーの「操作の記録」のうち、まだ受け取っていないものをこの端末の予定に当てる
+function applyOps(ops){
+  const seen = new Set(settings.opsSeen || []);
+  let n = 0;
+  for(const o of ops || []){
+    if(!o.opId || seen.has(o.opId)) continue;
+    seen.add(o.opId);
+    const k = items.findIndex(i => i.id === (o.item?.id || o.id));
+    if(o.op==='add' && k < 0){ items.push(normItem(o.item)); n++; }
+    else if(o.op==='patch' && k >= 0){ items[k] = normItem({...items[k], ...o.patch}); n++; }
+  }
+  settings.opsSeen = [...seen].slice(-500); saveSettings();
+  return n;
+}
+let opsLastPull = 0;
+async function opsPull(){
+  if(!settings.syncSecret || Date.now() - opsLastPull < 60e3) return;
+  opsLastPull = Date.now();
+  try{
+    const r = await fetch('/api/sync', {headers:{'x-app-secret':settings.syncSecret}});
+    if(!r.ok) return;
+    const n = applyOps((await r.json()).ops);
+    if(n){ saveItems(); render(); toast(`タスクを${n}件受け取りました`); }
+  }catch(e){ /* つながらないときは次に開いたとき */ }
+}
 
 /* ========= デュエマ大会（DMPランキング）の取り込み ========= */
 // サーバー（/api/dmp）が見つけた大会を、この端末の予定に入れる。
@@ -2348,9 +2388,10 @@ if(!settings.home && !settings.homeAsked) $('welcome').classList.remove('hidden'
 if(view==='cal') selDate = todayStr();
 render();
 // 日付が変わったら表示を更新
-document.addEventListener('visibilitychange', () => { if(!document.hidden){ render(); gcalPull(); dmpPull(); } });
+document.addEventListener('visibilitychange', () => { if(!document.hidden){ render(); gcalPull(); dmpPull(); opsPull(); } });
 gcalPull();
 dmpPull();
+opsPull();
 </script>
 </body>
 </html>
