@@ -1,9 +1,34 @@
 // その日の最初の予定について、家を出る時刻の1時間半前にLINEを送る（移動時間が不明なら予定の開始時刻の2時間前）
 // cron-job.org などから5分おきに呼び出す：https://<あなたのURL>/api/remind?key=<CRON_SECRET>
-import { loadData, linePush, markOnce, unmark, jstDate, safeEqual, json, leaveTime, weatherAdviceText, withGcal } from './_lib.js';
+import { claimUrgent, unclaimUrgent } from './_tasks.js';
+import { loadData, md, linePush, markOnce, unmark, jstDate, safeEqual, json, leaveTime, weatherAdviceText, withGcal } from './_lib.js';
 
 const BEFORE_MIN = 90;          // 家を出る時刻の何分前に送るか
 const BEFORE_MIN_NO_TRAVEL = 120; // 移動時間がわからないときは、予定の開始時刻の何分前に送るか
+const TASK_BEFORE_MIN = 60;     // 「時刻の前に知らせる」タスク（予約投稿など）を何分前に送るか
+
+// タスクの知らせ：①緊急のタスクが入ったら1通 ②「時刻の前に知らせる」タスクを1時間前に
+async function taskNotices(items, to, today, nowMin) {
+  const sent = [];
+  const fresh = await claimUrgent(items);
+  if (fresh.length) {
+    const text = ['緊急のタスクが入りました', ...fresh.map(t =>
+      `□ ${t.title}${t.date ? `（期限 ${md(t.date)}${t.time ? ' ' + t.time : ''}）` : ''}${t.memo ? `\n　${t.memo}` : ''}`)].join('\n');
+    try { await linePush(to, text); sent.push('urgent'); }
+    catch (e) { await unclaimUrgent(fresh.map(t => t.id)); }   // 失敗したら次の呼び出しで送り直す
+  }
+  const due = items.filter(i => i.type === 'task' && i.alert && !i.done && i.date === today && /^\d{2}:\d{2}$/.test(i.time || ''));
+  for (const t of due) {
+    const [h, m] = t.time.split(':').map(Number);
+    const left = h * 60 + m - nowMin;
+    if (left > TASK_BEFORE_MIN || left <= 0) continue;
+    const mark = `remindTask:${today}:${t.id}:${t.time}`;
+    if (!(await markOnce(mark))) continue;
+    const text = [`${t.time}まで あと${left}分です`, '', `□ ${t.urgent ? '【緊急】' : ''}${t.title}`, t.memo ? `メモ：${t.memo}` : ''].filter(Boolean).join('\n');
+    try { await linePush(to, text); sent.push(t.id); } catch (e) { await unmark(mark); }
+  }
+  return sent;
+}
 
 export async function GET(request) {
   const cron = process.env.CRON_SECRET;
@@ -19,6 +44,9 @@ export async function GET(request) {
     const data = await loadData();
     const weatherPlace = data.weatherPlace || '';
     const items = await withGcal(data.items || [], today, today);  // Googleカレンダーの予定も入れる
+    const jst0 = new Date(Date.now() + 9 * 3600e3);
+    try { await taskNotices(data.items || [], to, today, jst0.getUTCHours() * 60 + jst0.getUTCMinutes()); }
+    catch (e) { /* タスクの知らせに失敗しても、予定の知らせは続ける */ }
     // 時刻つきの予定のうち、今日いちばん早いもの
     const first = items
       .filter(i => i.type === 'event' && !i.tentative && i.date === today && /^\d{2}:\d{2}$/.test(i.time || ''))  // 仮の予定は除く
